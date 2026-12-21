@@ -9,7 +9,7 @@ Living engineering log kept in sync with micro-commits so the project can be res
   - [x] Provision dedicated Stream dev app `fast-slack-rust-dev` (`1740614`) under **Stream Dev Team** (`5380`, US East), strictly isolated via `.stream/` (gitignored)
   - [x] Build & run idempotent sample data seeder (`tools/seed/seed_workspace.py`) — 6 users, 2 workspaces, 14 channels/groups/DMs, 25 messages, threads, reactions, and Canvas docs
 - **Phase 1 — Native Rust Spikes & ADRs**: In progress
-  - [ ] Spike 1A: Pure native Rust UI bake-off (`rust-ui.com` on Dioxus Native/Blitz vs. GPUI + `gpui-component`) → ADR-0001
+  - [x] Spike 1A: Evaluated `rust-ui.com` (`rust-ui/ui`) vs. GPUI `0.3.0` → [ADR-0001](adr/0001-ui-framework.md) (GPUI selected; `rust-ui` requires `web-sys`/`js-sys`/WebView)
   - [ ] Spike 1B: Stream Chat REST + WebSocket wire protocol spike → ADR-0002
   - [ ] Spike 1C: `GetStream/stream-video-rust` (`getstream` crate) + `cpal` CoreAudio Huddle spike → ADR-0003
 - **Phase 2 — `stream-chat-rs` & `fast-slack-core`**: Pending
