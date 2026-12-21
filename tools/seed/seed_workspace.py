@@ -1,0 +1,440 @@
+#!/usr/bin/env python3
+"""Idempotent seeder for the isolated fast-slack-rust-dev Stream app.
+
+Safety guardrail: refuses to run unless the linked Stream CLI app matches
+EXPECTED_APP_ID (1740614 / fast-slack-rust-dev) so no other Stream app can
+ever be modified.
+"""
+
+import json
+import subprocess
+import sys
+
+EXPECTED_APP_ID = "1740614"
+EXPECTED_APP_NAME = "fast-slack-rust-dev"
+
+
+def run_cli(args: list[str], stdin_json: dict | None = None) -> dict | str:
+    cmd = ["getstream", *args]
+    proc = subprocess.run(
+        cmd,
+        input=json.dumps(stdin_json) if stdin_json is not None else None,
+        text=True,
+        capture_output=True,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"Command failed ({proc.returncode}): {' '.join(cmd)}\n"
+            f"STDOUT: {proc.stdout}\nSTDERR: {proc.stderr}"
+        )
+    out = proc.stdout.strip()
+    if out.startswith("{") or out.startswith("["):
+        return json.loads(out)
+    return out
+
+
+def verify_isolated_app() -> None:
+    status = run_cli(["status"])
+    assert isinstance(status, str)
+    if EXPECTED_APP_ID not in status or EXPECTED_APP_NAME not in status:
+        raise SystemExit(
+            f"ABORTING: Current getstream app is not {EXPECTED_APP_NAME} ({EXPECTED_APP_ID}).\n"
+            f"Status output:\n{status}"
+        )
+    print(f"[ok] Verified isolated target app: {EXPECTED_APP_NAME} ({EXPECTED_APP_ID})")
+
+
+def seed_users() -> None:
+    users = {
+        "alice": {
+            "id": "alice",
+            "name": "Alice Chen",
+            "role": "admin",
+            "custom": {
+                "handle": "alice",
+                "title": "Staff Systems Engineer",
+                "status_emoji": "⚡",
+                "status_text": "Tuning 120fps Metal shaders",
+                "avatar_color": "#4A154B",
+                "initials": "AC",
+                "presence": "online",
+            },
+        },
+        "bob": {
+            "id": "bob",
+            "name": "Bob Martinez",
+            "role": "user",
+            "custom": {
+                "handle": "bob",
+                "title": "Principal Product Designer",
+                "status_emoji": "🎨",
+                "status_text": "Auditing Slack typography tokens",
+                "avatar_color": "#1264A3",
+                "initials": "BM",
+                "presence": "online",
+            },
+        },
+        "claire": {
+            "id": "claire",
+            "name": "Claire Okafor",
+            "role": "user",
+            "custom": {
+                "handle": "claire",
+                "title": "VP of Engineering",
+                "status_emoji": "🚀",
+                "status_text": "In Q4 planning",
+                "avatar_color": "#2BAC76",
+                "initials": "CO",
+                "presence": "online",
+            },
+        },
+        "david": {
+            "id": "david",
+            "name": "David Park",
+            "role": "user",
+            "custom": {
+                "handle": "david",
+                "title": "Infrastructure Lead",
+                "status_emoji": "🛠️",
+                "status_text": "Profiling WebRTC SFU edge",
+                "avatar_color": "#E01E5A",
+                "initials": "DP",
+                "presence": "away",
+            },
+        },
+        "elena": {
+            "id": "elena",
+            "name": "Elena Rostova",
+            "role": "user",
+            "custom": {
+                "handle": "elena",
+                "title": "Product Manager",
+                "status_emoji": "📋",
+                "status_text": "Reviewing Canvas specs",
+                "avatar_color": "#ECB22E",
+                "initials": "ER",
+                "presence": "online",
+            },
+        },
+        "marcus": {
+            "id": "marcus",
+            "name": "Marcus Vance",
+            "role": "user",
+            "custom": {
+                "handle": "marcus",
+                "title": "Rust Core Engineer",
+                "status_emoji": "🦀",
+                "status_text": "Eliminating heap allocations",
+                "avatar_color": "#36C5F0",
+                "initials": "MV",
+                "presence": "offline",
+            },
+        },
+    }
+    run_cli(["api", "UpdateUsers", "--request", "-"], {"users": users})
+    print(f"[ok] Upserted {len(users)} users")
+
+
+def create_channel(
+    channel_id: str,
+    name: str,
+    kind: str,
+    workspace: str,
+    members: list[str],
+    topic: str = "",
+    starred: bool = False,
+    canvas: dict | None = None,
+) -> None:
+    custom = {
+        "name": name,
+        "channel_kind": kind,  # "public" | "private" | "dm"
+        "workspace": workspace,  # "stream-hq" | "rust-oss"
+        "topic": topic,
+        "starred": starred,
+    }
+    if canvas is not None:
+        custom["canvas"] = canvas
+
+    payload = {
+        "data": {
+            "created_by_id": members[0],
+            "members": [{"user_id": m} for m in members],
+            "custom": custom,
+        }
+    }
+    run_cli(
+        [
+            "api",
+            "GetOrCreateChannel",
+            "--type",
+            "messaging",
+            "--id",
+            channel_id,
+            "--request",
+            "-",
+        ],
+        payload,
+    )
+    print(f"[ok] Channel ready: {workspace}/{kind}/{channel_id} ({name})")
+
+
+def send_message_if_missing(
+    channel_id: str,
+    msg_id: str,
+    user_id: str,
+    text: str,
+    parent_id: str | None = None,
+) -> None:
+    msg = {
+        "id": msg_id,
+        "user_id": user_id,
+        "text": text,
+    }
+    if parent_id:
+        msg["parent_id"] = parent_id
+    try:
+        run_cli(
+            [
+                "api",
+                "SendMessage",
+                "--type",
+                "messaging",
+                "--id",
+                channel_id,
+                "--request",
+                "-",
+            ],
+            {"message": msg, "skip_push": True},
+        )
+    except RuntimeError as exc:
+        if "already exists" in str(exc).lower() or "duplicate" in str(exc).lower():
+            return
+        raise
+
+
+def add_reaction_safe(msg_id: str, user_id: str, reaction_type: str) -> None:
+    try:
+        run_cli(
+            ["api", "SendReaction", "--id", msg_id, "--request", "-"],
+            {"reaction": {"type": reaction_type, "user_id": user_id}},
+        )
+    except RuntimeError:
+        pass
+
+
+def seed_channels_and_messages() -> None:
+    all_users = ["alice", "bob", "claire", "david", "elena", "marcus"]
+
+    # --- Workspace 1: Stream HQ ---
+    create_channel(
+        "general",
+        "general",
+        "public",
+        "stream-hq",
+        all_users,
+        topic="Company-wide announcements and engineering culture",
+        starred=True,
+        canvas={
+            "title": "Stream HQ — Team Handbook",
+            "blocks": [
+                {"kind": "heading", "text": "Welcome to fast_slack"},
+                {
+                    "kind": "paragraph",
+                    "text": "This workspace runs on a 100% pure native Rust client backed by Stream Chat + Stream Video SFU Huddles.",
+                },
+                {"kind": "checkbox", "text": "Verify 120fps ProMotion scroll smoothness", "checked": True},
+                {"kind": "checkbox", "text": "Test live two-client DM between Alice and Bob", "checked": False},
+                {"kind": "checkbox", "text": "Launch a voice Huddle over Stream Video Rust SDK", "checked": False},
+            ],
+        },
+    )
+    create_channel(
+        "engineering",
+        "engineering",
+        "public",
+        "stream-hq",
+        all_users,
+        topic="Native Rust architecture, Metal 120fps rendering, and Stream Chat WS protocol",
+        starred=True,
+        canvas={
+            "title": "Architecture Spec — Native Rust Client",
+            "blocks": [
+                {"kind": "heading", "text": "Performance Budgets"},
+                {"kind": "paragraph", "text": "Target ≤8.33ms frame budget (120fps) and <80MB physical memory footprint."},
+                {"kind": "code", "text": "cargo run --release -- --profile alice"},
+            ],
+        },
+    )
+    create_channel(
+        "design",
+        "design",
+        "public",
+        "stream-hq",
+        ["alice", "bob", "elena", "claire"],
+        topic="Pixel-accurate Slack visual tokens, typography, and motion",
+    )
+    create_channel(
+        "random",
+        "random",
+        "public",
+        "stream-hq",
+        all_users,
+        topic="Non-work banter, espresso setups, and mechanical keyboards",
+    )
+    create_channel(
+        "announcements",
+        "announcements",
+        "public",
+        "stream-hq",
+        all_users,
+        topic="Official releases and milestone benchmarks",
+    )
+
+    # Private Groups
+    create_channel(
+        "exec-sync",
+        "exec-sync",
+        "private",
+        "stream-hq",
+        ["alice", "bob", "claire"],
+        topic="Weekly leadership sync and roadmap priorities",
+    )
+    create_channel(
+        "project-nitro",
+        "project-nitro",
+        "private",
+        "stream-hq",
+        ["alice", "bob", "david", "marcus"],
+        topic="Confidential fast_slack Rust rebuild war-room",
+        starred=True,
+        canvas={
+            "title": "Project Nitro Launch Checklist",
+            "blocks": [
+                {"kind": "heading", "text": "Benchmarks vs Slack.app"},
+                {"kind": "checkbox", "text": "Compare total physical footprint (incl. Slack Helper processes)", "checked": False},
+                {"kind": "checkbox", "text": "Verify zero WebView processes in vmmap/ps", "checked": True},
+                {"kind": "checkbox", "text": "Record 120fps scroll frame-time p99", "checked": False},
+            ],
+        },
+    )
+    create_channel(
+        "incident-ops",
+        "incident-ops",
+        "private",
+        "stream-hq",
+        ["alice", "david", "marcus"],
+        topic="Latency alerts, WebSocket reconnect audits, and SFU telemetry",
+    )
+
+    # Direct Messages (including primary live 2-client DM: alice <-> bob)
+    create_channel(
+        "dm-alice-bob",
+        "Bob Martinez",
+        "dm",
+        "stream-hq",
+        ["alice", "bob"],
+        topic="Direct message between Alice Chen and Bob Martinez",
+        canvas={
+            "title": "Alice & Bob — Scratchpad",
+            "blocks": [
+                {"kind": "heading", "text": "UI Polish Notes"},
+                {"kind": "checkbox", "text": "Match Slack Aubergine rail (#3F0E40) and Dark mode (#1A1D21)", "checked": True},
+                {"kind": "checkbox", "text": "Check Huddle mini-bar waveform & mute button alignment", "checked": False},
+            ],
+        },
+    )
+    create_channel(
+        "dm-alice-claire",
+        "Claire Okafor",
+        "dm",
+        "stream-hq",
+        ["alice", "claire"],
+    )
+    create_channel(
+        "dm-alice-david",
+        "David Park",
+        "dm",
+        "stream-hq",
+        ["alice", "david"],
+    )
+    create_channel(
+        "dm-alice-elena-marcus",
+        "Elena Rostova, Marcus Vance",
+        "dm",
+        "stream-hq",
+        ["alice", "elena", "marcus"],
+    )
+
+    # --- Workspace 2: Rust OSS (for Workspace Switcher) ---
+    create_channel(
+        "rust-core",
+        "rust-core",
+        "public",
+        "rust-oss",
+        ["alice", "bob", "marcus"],
+        topic="Zero-cost abstractions, async tokio pipelines, and allocation profiling",
+    )
+    create_channel(
+        "gpui-lab",
+        "gpui-lab",
+        "public",
+        "rust-oss",
+        ["alice", "bob", "marcus"],
+        topic="Direct Metal GPU rendering experiments at 120Hz",
+    )
+
+    # Seed realistic messages + threads + reactions
+    messages = [
+        ("general", "seed-gen-1", "claire", "Welcome everyone to **Stream HQ** on `fast_slack`! Zero Electron, zero WebViews, pure native Rust.", None),
+        ("general", "seed-gen-2", "alice", "Just checked Activity Monitor — the native Rust build is sitting under 45 MB physical footprint while Slack Helper processes alone were well over 1 GB.", None),
+        ("general", "seed-gen-3", "bob", "And the typography + Aubergine sidebar match Slack's post-login layout down to the pixel. Try hitting `Cmd+K` to jump between channels!", None),
+        ("general", "seed-gen-4", "elena", "Reminder: click the **Canvas** icon in the channel header to view and edit the shared channel doc live.", None),
+        ("engineering", "seed-eng-1", "marcus", "Our custom `stream-chat-rs` client multiplexes all channel events over a single persistent WSS connection to `chat.stream-io-api.com/connect`.", None),
+        ("engineering", "seed-eng-2", "david", "For Huddles, `GetStream/stream-video-rust` (`getstream` crate) handles SFU WebRTC signaling, Opus decoding to PCM, and automatic reconnects natively in Rust.", None),
+        ("engineering", "seed-eng-3", "alice", "Bridging `cpal` CoreAudio streams directly into `getstream` PCM tracks keeps audio latency super tight with no browser media engine overhead.", None),
+        ("engineering", "seed-eng-3-r1", "marcus", "Are we using a lock-free ring buffer between the CoreAudio callback thread and the Tokio runtime?", "seed-eng-3"),
+        ("engineering", "seed-eng-3-r2", "alice", "Yep — `ringbuf` SPSC queues on both capture and playback so the real-time audio callback never blocks or allocates!", "seed-eng-3"),
+        ("design", "seed-des-1", "bob", "Color spec locked in:\n- Rail bg: `#19171D` / Aubergine `#3F0E40`\n- Main canvas: `#1A1D21`\n- Active pill: `#1164A3`\n- Presence green: `#2BAC76`\n- Mention badge: `#CD2553`", None),
+        ("design", "seed-des-2", "elena", "Love how crisp the hover message actions and reaction pills look at 120fps.", None),
+        ("random", "seed-rnd-1", "bob", "Unpopular opinion: 120fps scrolling in a chat app is genuinely life-changing once you feel it.", None),
+        ("random", "seed-rnd-2", "david", "100% agree. Electron scroll stutter feels immediately noticeable right after.", None),
+        ("announcements", "seed-ann-1", "claire", "Milestone update: Isolated Stream dev app (`fast-slack-rust-dev`) is live and seeded. Ready for two-client live DM & Huddle testing!", None),
+        ("exec-sync", "seed-exec-1", "claire", "Let's make sure the final benchmark report compares total memory across *all* Slack Helper processes vs our single Rust binary.", None),
+        ("project-nitro", "seed-nit-1", "alice", "All micro-commits are landing cleanly on `main` with ADRs documenting every architectural choice.", None),
+        ("project-nitro", "seed-nit-2", "marcus", "Verified zero WebView dependencies in `Cargo.lock` — 100% native Metal rendering.", None),
+        ("incident-ops", "seed-inc-1", "david", "WebSocket keepalive `health.check` interval set to 25s with exponential backoff reconnect.", None),
+        # Live DM between Alice (Client A) and Bob (Client B)
+        ("dm-alice-bob", "seed-dm-ab-1", "bob", "Hey Alice! Ready to test real-time two-client DMs over Stream Chat?", None),
+        ("dm-alice-bob", "seed-dm-ab-2", "alice", "Hey Bob! Live and connected — send a message from Client B and watch it land here in real time, or click the headphones icon to start a Huddle!", None),
+        ("dm-alice-claire", "seed-dm-ac-1", "claire", "Let me know once the Slack.app vs `fast_slack` benchmark table is ready to review.", None),
+        ("dm-alice-david", "seed-dm-ad-1", "david", "SFU edge region is set to `us-east` — ping me if you want to stress-test Huddles.", None),
+        ("dm-alice-elena-marcus", "seed-dm-aem-1", "elena", "Group DM check! Can everyone see the Canvas panel on the right?", None),
+        # Workspace 2: Rust OSS
+        ("rust-core", "seed-rc-1", "marcus", "Welcome to the **Rust OSS** workspace! Switch back to **Stream HQ** anytime from the top-left workspace switcher.", None),
+        ("gpui-lab", "seed-gl-1", "alice", "On-demand Metal frame rendering keeps idle CPU at ~0.0% while hitting a flat 8.3ms frame budget during rapid scroll.", None),
+    ]
+
+    for ch_id, msg_id, uid, text, parent in messages:
+        send_message_if_missing(ch_id, msg_id, uid, text, parent)
+    print(f"[ok] Seeded {len(messages)} messages (idempotent)")
+
+    # Reactions
+    reactions = [
+        ("seed-gen-1", "alice", "rocket"),
+        ("seed-gen-1", "bob", "rocket"),
+        ("seed-gen-1", "marcus", "fire"),
+        ("seed-gen-2", "claire", "eyes"),
+        ("seed-gen-2", "david", "100"),
+        ("seed-eng-1", "alice", "tada"),
+        ("seed-dm-ab-2", "bob", "thumbsup"),
+    ]
+    for mid, uid, rtype in reactions:
+        add_reaction_safe(mid, uid, rtype)
+    print(f"[ok] Seeded {len(reactions)} reactions")
+
+
+if __name__ == "__main__":
+    verify_isolated_app()
+    seed_users()
+    seed_channels_and_messages()
+    print("[done] Workspace seeding complete!")
