@@ -1,0 +1,17 @@
+# Rust build artifacts
+/target
+**/target
+Cargo.lock
+
+# Stream CLI credentials & local secrets (NEVER COMMIT)
+.stream/
+.env
+.env.*
+*.secret
+
+# OS / Editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
