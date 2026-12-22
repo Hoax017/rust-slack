@@ -22,3 +22,7 @@ __pycache__/
 
 # Rendered media artifacts (reproducible via tools/promo/build_promo.sh)
 docs/promo/*.mp4
+
+# Remotion promo build dependencies & staged local media
+tools/promo/remotion/node_modules/
+tools/promo/remotion/public/

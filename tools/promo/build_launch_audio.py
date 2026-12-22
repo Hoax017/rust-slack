@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Build the beat-synced 29.50s audio master from our Google Lyria 3.5 score + subtle UI foley.
+"""Build the beat-synced 28.50s audio master from Google Lyria 3.5 + subtle tactile foley.
 
-Timeline alignment (total = 29.50s):
-  0.00s - 15.50s : Lyria 3.5 [22.30s -> 37.80s] (taut intro -> crisp drop at 3.20s -> groove)
- 15.50s - 21.00s : Lyria 3.5 [39.00s -> 44.50s] (minimalist breakdown -> uplifting swell at 17.50s)
- 21.00s - 29.50s : Lyria 3.5 [51.00s -> 59.50s] (build -> peak climax chord at 23.00s -> 6.5s resonant tail)
+Timeline alignment (total = 28.50s — opens directly into the side-by-side app launch!):
+  0.00s - 13.50s : Lyria 3.5 [25.10s -> 38.60s] (starts right on the crisp beat drop as apps launch!)
+ 13.50s - 20.00s : Lyria 3.5 [39.00s -> 45.50s] (clean breakdown -> swell as live DM messages land)
+ 20.00s - 28.50s : Lyria 3.5 [51.00s -> 59.50s] (build -> climax chord at 22.00s -> 6.5s resonant tail)
 
-Subtle studio foley cues (quiet, refined, never cheesy):
-  3.50s : Crisp tactile launch tick as both apps cold-launch
-  4.40s : Warm glassy green-lock chime when fast_slack finishes hydrating (0.90s)
- 16.25s : Soft modern receive pop when Neevash's live message arrives in Deven's window
- 19.35s : Soft modern receive pop when Deven's live reply arrives in Neevash's window
+Subtle tactile cues:
+  0.40s : Soft launch tick when Slack.app & fast_slack cold-launch together
+  1.30s : Quiet confirmation tick when fast_slack finishes hydrating (0.90s)
+ 14.30s : Soft message pop when Neevash's live message lands in Deven's window
+ 17.40s : Soft message pop when Deven's live reply lands in Neevash's window
 """
 
 import math
@@ -21,7 +21,7 @@ import sys
 import wave
 
 SR = 48000
-DUR = 29.50
+DUR = 28.50
 N_SAMPLES = int(SR * DUR)
 
 
@@ -44,7 +44,6 @@ def crossfade_concat(segments: list[list[tuple[float, float]]], xfade_s: float =
         base = len(out) - n
         for i in range(n):
             t = i / max(1, n - 1)
-            # Equal-power cosine/sine crossfade
             g_out = math.cos(t * math.pi * 0.5)
             g_in = math.sin(t * math.pi * 0.5)
             ol, or_ = out[base + i]
@@ -55,7 +54,7 @@ def crossfade_concat(segments: list[list[tuple[float, float]]], xfade_s: float =
 
 
 def add_foley(buf: list[tuple[float, float]]) -> None:
-    def mix(t_start: float, dur: float, fn, gain: float = 0.22):
+    def mix(t_start: float, dur: float, fn, gain: float = 0.16):
         i0 = int(t_start * SR)
         count = int(dur * SR)
         for k in range(count):
@@ -66,41 +65,37 @@ def add_foley(buf: list[tuple[float, float]]) -> None:
                 l, r = buf[idx]
                 buf[idx] = (l + val, r + val)
 
-    # 1. Crisp mechanical click on cold-start trigger (3.50s)
-    mix(3.50, 0.045, lambda t: math.exp(-t * 140.0) * (0.7 * math.sin(2 * math.pi * 920 * t) + 0.3 * math.sin(2 * math.pi * 2400 * t)), gain=0.18)
-
-    # 2. Clean glassy major-fifth chime when fast_slack locks ready at 0.90s (4.40s)
-    mix(4.40, 0.45, lambda t: math.exp(-t * 8.5) * (0.65 * math.sin(2 * math.pi * 880 * t) + 0.35 * math.sin(2 * math.pi * 1318.5 * t)) * min(1.0, t / 0.008), gain=0.16)
-
-    # 3. Delicate modern message receive pop (16.25s and 19.35s)
-    for t_msg in (16.25, 19.35):
-        mix(t_msg, 0.14, lambda t: math.exp(-t * 28.0) * math.sin(2 * math.pi * (620 + 260 * (t / 0.14)) * t) * min(1.0, t / 0.005), gain=0.13)
+    # Tactile click on launch (0.40s)
+    mix(0.40, 0.04, lambda t: math.exp(-t * 150.0) * math.sin(2 * math.pi * 980 * t), gain=0.14)
+    # Clean understated chime when fast_slack is ready at 0.90s (t = 1.30s)
+    mix(1.30, 0.35, lambda t: math.exp(-t * 10.0) * (0.7 * math.sin(2 * math.pi * 880 * t) + 0.3 * math.sin(2 * math.pi * 1318.5 * t)) * min(1.0, t / 0.008), gain=0.12)
+    # Subtle message arrive pops (14.30s and 17.40s)
+    for t_msg in (14.30, 17.40):
+        mix(t_msg, 0.12, lambda t: math.exp(-t * 30.0) * math.sin(2 * math.pi * (600 + 240 * (t / 0.12)) * t) * min(1.0, t / 0.005), gain=0.11)
 
 
 def main() -> None:
     scratch = sys.argv[1]
     mp3_path = os.path.join(scratch, "treg_assets", "lyria_score.mp3")
-    raw_wav = os.path.join(scratch, "lyria_raw_29_5s.wav")
-    master_wav = os.path.join(scratch, "lyria_master_29_5s.wav")
+    raw_wav = os.path.join(scratch, "lyria_raw_28_5s.wav")
+    master_wav = os.path.join(scratch, "lyria_master_28_5s.wav")
 
     xf = 0.16
-    s1 = decode_segment(mp3_path, 22.30, 15.50 + xf)
-    s2 = decode_segment(mp3_path, 39.00, 5.50 + xf)
+    s1 = decode_segment(mp3_path, 25.10, 13.50 + xf)
+    s2 = decode_segment(mp3_path, 39.00, 6.50 + xf)
     s3 = decode_segment(mp3_path, 51.00, 8.50 + 0.25)
 
     track = crossfade_concat([s1, s2, s3], xfade_s=xf)
-    # Trim or pad to exact N_SAMPLES
     if len(track) < N_SAMPLES:
         track.extend([(0.0, 0.0)] * (N_SAMPLES - len(track)))
     else:
         track = track[:N_SAMPLES]
 
-    # Subtle 0.12s fade-in and clean 0.65s tail fade-out to zero
-    fade_in = int(0.12 * SR)
+    fade_in = int(0.08 * SR)
     for i in range(fade_in):
         g = i / fade_in
         track[i] = (track[i][0] * g, track[i][1] * g)
-    fade_out = int(0.65 * SR)
+    fade_out = int(0.75 * SR)
     for i in range(fade_out):
         idx = N_SAMPLES - fade_out + i
         g = 1.0 - (i / fade_out)
@@ -109,7 +104,6 @@ def main() -> None:
 
     add_foley(track)
 
-    # Write 16-bit PCM WAV
     with wave.open(raw_wav, "wb") as wf:
         wf.setnchannels(2)
         wf.setsampwidth(2)
@@ -121,7 +115,6 @@ def main() -> None:
             struct.pack_into("<hh", frames, i * 4, li, ri)
         wf.writeframes(frames)
 
-    # Master to -14 LUFS / -1 dBTP for X and LinkedIn
     subprocess.run([
         "ffmpeg", "-y", "-v", "error",
         "-i", raw_wav,
@@ -129,7 +122,7 @@ def main() -> None:
         "-ar", str(SR), "-ac", "2",
         master_wav,
     ], check=True)
-    print(f"[ok] Mastered 29.50s Lyria 3.5 audio -> {master_wav}")
+    print(f"[ok] Mastered 28.50s Lyria 3.5 audio -> {master_wav}")
 
 
 if __name__ == "__main__":
