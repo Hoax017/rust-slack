@@ -2,6 +2,7 @@ import React from "react";
 import { Composition, Still } from "remotion";
 import { FastSlackLaunch } from "./FastSlackLaunch";
 import { FastSlackThumbnail } from "./FastSlackThumbnail";
+import { GitHubSocialCover } from "./GitHubSocialCover";
 
 export const RemotionRoot: React.FC = () => {
   return (
@@ -19,6 +20,12 @@ export const RemotionRoot: React.FC = () => {
         component={FastSlackThumbnail}
         width={3840}
         height={2160}
+      />
+      <Still
+        id="GitHubSocialCover"
+        component={GitHubSocialCover}
+        width={1280}
+        height={640}
       />
     </>
   );
