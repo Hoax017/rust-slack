@@ -142,19 +142,35 @@ async fn run_backend_loop(
             return;
         }
     };
+    if let Some(app_id) = creds.app_id.as_deref()
+        && app_id != "1740614"
+    {
+        warn!(
+            app_id,
+            expected = "1740614",
+            "Loaded Stream credentials do not match isolated dev app_id 1740614"
+        );
+    }
 
-    let mut current_user_id = initial_user_id.clone();
+    let mut current_user_id = initial_user_id;
     let mut chat_client: Option<StreamChatClient> = None;
+    let mut last_connection_id: Option<String> = None;
     let mut users_cache: HashMap<String, UserProfile> = HashMap::new();
+    let mut channel_types: HashMap<String, String> = HashMap::new();
     let mut active_huddle: Option<HuddleSession> = None;
+    let mut huddle_gen: u64 = 0;
     let (ws_fwd_tx, mut ws_fwd_rx) = mpsc::unbounded_channel::<ChatEvent>();
+    let (huddle_join_tx, mut huddle_join_rx) =
+        mpsc::unbounded_channel::<(u64, String, Result<HuddleSession>)>();
 
     // Kick off initial connection
     connect_and_sync(
         &creds,
         &current_user_id,
         &mut chat_client,
+        &mut last_connection_id,
         &mut users_cache,
+        &mut channel_types,
         &ws_fwd_tx,
         &update_tx,
     )
@@ -169,19 +185,24 @@ async fn run_backend_loop(
                 let Some(cmd) = maybe_cmd else { break };
                 match cmd {
                     BackendCommand::Connect { user_id } => {
+                        huddle_gen = huddle_gen.wrapping_add(1);
                         if let Some(h) = active_huddle.take() {
-                            let _ = h.leave().await;
+                            leave_huddle_async(h, &chat_client, &channel_types).await;
                             let _ = update_tx.send(BackendUpdate::HuddleLeft).await;
                         }
                         if let Some(old) = chat_client.take() {
                             old.shutdown();
                         }
+                        last_connection_id = None;
+                        channel_types.clear();
                         current_user_id = user_id;
                         connect_and_sync(
                             &creds,
                             &current_user_id,
                             &mut chat_client,
+                            &mut last_connection_id,
                             &mut users_cache,
+                            &mut channel_types,
                             &ws_fwd_tx,
                             &update_tx,
                         )
@@ -190,8 +211,9 @@ async fn run_backend_loop(
                     BackendCommand::SelectChannel { channel_id } => {
                         if let Some(client) = &chat_client {
                             let client = client.clone();
+                            let ch_type = channel_type_for(&channel_types, &channel_id);
                             tokio::spawn(async move {
-                                let _ = client.mark_read("messaging", &channel_id).await;
+                                let _ = client.mark_read(&ch_type, &channel_id).await;
                             });
                         }
                     }
@@ -199,9 +221,10 @@ async fn run_backend_loop(
                         if let Some(client) = &chat_client {
                             let client = client.clone();
                             let tx = update_tx.clone();
+                            let ch_type = channel_type_for(&channel_types, &channel_id);
                             tokio::spawn(async move {
                                 if let Err(e) = client
-                                    .send_message("messaging", &channel_id, &text, parent_id.as_deref())
+                                    .send_message(&ch_type, &channel_id, &text, parent_id.as_deref())
                                     .await
                                 {
                                     warn!(error = %e, "send_message failed");
@@ -228,10 +251,11 @@ async fn run_backend_loop(
                     BackendCommand::SendTyping { channel_id, is_typing } => {
                         if let Some(client) = &chat_client {
                             let client = client.clone();
+                            let ch_type = channel_type_for(&channel_types, &channel_id);
                             let ev_type = if is_typing { "typing.start" } else { "typing.stop" };
                             tokio::spawn(async move {
                                 let _ = client
-                                    .send_channel_event("messaging", &channel_id, json!({ "type": ev_type }))
+                                    .send_channel_event(&ch_type, &channel_id, json!({ "type": ev_type }))
                                     .await;
                             });
                         }
@@ -268,10 +292,11 @@ async fn run_backend_loop(
                         if let Some(client) = &chat_client {
                             let client = client.clone();
                             let tx = update_tx.clone();
+                            let ch_type = channel_type_for(&channel_types, &channel_id);
                             tokio::spawn(async move {
                                 if let Err(e) = client
                                     .update_channel_partial(
-                                        "messaging",
+                                        &ch_type,
                                         &channel_id,
                                         json!({ "canvas": canvas }),
                                     )
@@ -284,40 +309,23 @@ async fn run_backend_loop(
                         }
                     }
                     BackendCommand::StartOrJoinHuddle { channel_id } => {
+                        huddle_gen = huddle_gen.wrapping_add(1);
+                        let join_gen = huddle_gen;
                         if let Some(old) = active_huddle.take() {
-                            let old_ch = old.channel_id().to_string();
-                            let _ = old.leave().await;
-                            announce_huddle_state(&chat_client, &old_ch, vec![]).await;
+                            leave_huddle_async(old, &chat_client, &channel_types).await;
                         }
-                        match HuddleSession::join(&creds, &current_user_id, &channel_id, true).await {
-                            Ok(session) => {
-                                let snap = session.snapshot().await;
-                                let uids: Vec<String> = snap.participants.iter().map(|p| p.user_id.clone()).collect();
-                                announce_huddle_state(&chat_client, &channel_id, uids).await;
-                                let _ = update_tx.send(BackendUpdate::HuddleSnapshot(snap)).await;
-                                active_huddle = Some(session);
-                            }
-                            Err(e) => {
-                                error!(error = %e, "failed to join Stream Video Huddle");
-                                let _ = update_tx.send(BackendUpdate::Error(format!("Huddle failed: {e:#}"))).await;
-                            }
-                        }
+                        let creds = creds.clone();
+                        let uid = current_user_id.clone();
+                        let join_tx = huddle_join_tx.clone();
+                        tokio::spawn(async move {
+                            let res = HuddleSession::join(&creds, &uid, &channel_id, true).await;
+                            let _ = join_tx.send((join_gen, channel_id, res));
+                        });
                     }
                     BackendCommand::LeaveHuddle => {
+                        huddle_gen = huddle_gen.wrapping_add(1);
                         if let Some(h) = active_huddle.take() {
-                            let ch = h.channel_id().to_string();
-                            let remaining: Vec<String> = h
-                                .snapshot()
-                                .await
-                                .participants
-                                .into_iter()
-                                .filter(|p| !p.is_local)
-                                .map(|p| p.user_id)
-                                .collect();
-                            if let Err(e) = h.leave().await {
-                                warn!(error = %e, "leave huddle error");
-                            }
-                            announce_huddle_state(&chat_client, &ch, remaining).await;
+                            leave_huddle_async(h, &chat_client, &channel_types).await;
                             let _ = update_tx.send(BackendUpdate::HuddleLeft).await;
                         }
                     }
@@ -341,8 +349,49 @@ async fn run_backend_loop(
                     }
                 }
             }
+            maybe_join = huddle_join_rx.recv() => {
+                let Some((join_gen, channel_id, res)) = maybe_join else { continue };
+                match res {
+                    Ok(session) if join_gen == huddle_gen => {
+                        let snap = session.snapshot().await;
+                        let uids: Vec<String> = snap.participants.iter().map(|p| p.user_id.clone()).collect();
+                        spawn_announce_huddle_state(&chat_client, &channel_types, &channel_id, uids);
+                        let _ = update_tx.send(BackendUpdate::HuddleSnapshot(snap)).await;
+                        active_huddle = Some(session);
+                    }
+                    Ok(stale_session) => {
+                        tokio::spawn(async move {
+                            let _ = stale_session.leave().await;
+                        });
+                    }
+                    Err(e) if join_gen == huddle_gen => {
+                        error!(error = %e, "failed to join Stream Video Huddle");
+                        let _ = update_tx.send(BackendUpdate::Error(format!("Huddle failed: {e:#}"))).await;
+                    }
+                    Err(_) => {}
+                }
+            }
             maybe_ev = ws_fwd_rx.recv() => {
                 let Some(ev) = maybe_ev else { continue };
+                if let Some(new_cid) = ev.connection_id.as_deref()
+                    && last_connection_id.as_deref().is_some_and(|old| old != new_cid)
+                {
+                    info!(new_cid, "WS reconnected with new connection_id; re-watching channels");
+                    last_connection_id = Some(new_cid.to_owned());
+                    if let Some(client) = &chat_client {
+                        match sync_initial_channels(client, &current_user_id, &mut users_cache, &mut channel_types).await {
+                            Ok(channels) => {
+                                let _ = update_tx
+                                    .send(BackendUpdate::SyncedState {
+                                        users: users_cache.clone(),
+                                        channels,
+                                    })
+                                    .await;
+                            }
+                            Err(e) => warn!(error = %e, "re-sync channels after WS reconnect failed"),
+                        }
+                    }
+                }
                 handle_ws_event(ev, &current_user_id, &mut users_cache, &update_tx).await;
             }
             _ = huddle_poll.tick(), if active_huddle.is_some() => {
@@ -361,27 +410,70 @@ async fn run_backend_loop(
     }
 }
 
-async fn announce_huddle_state(
+fn channel_type_for(channel_types: &HashMap<String, String>, channel_id: &str) -> String {
+    channel_types
+        .get(channel_id)
+        .cloned()
+        .unwrap_or_else(|| "messaging".to_string())
+}
+
+async fn leave_huddle_async(
+    h: HuddleSession,
     chat_client: &Option<StreamChatClient>,
+    channel_types: &HashMap<String, String>,
+) {
+    let ch = h.channel_id().to_string();
+    let remaining: Vec<String> = h
+        .snapshot()
+        .await
+        .participants
+        .into_iter()
+        .filter(|p| !p.is_local)
+        .map(|p| p.user_id)
+        .collect();
+    let client = chat_client.clone();
+    let ch_type = channel_type_for(channel_types, &ch);
+    tokio::spawn(async move {
+        if let Err(e) = h.leave().await {
+            warn!(error = %e, "leave huddle error");
+        }
+        if let Some(client) = client {
+            let _ = client
+                .update_channel_partial(&ch_type, &ch, json!({ "active_huddle_users": remaining }))
+                .await;
+        }
+    });
+}
+
+fn spawn_announce_huddle_state(
+    chat_client: &Option<StreamChatClient>,
+    channel_types: &HashMap<String, String>,
     channel_id: &str,
     users: Vec<String>,
 ) {
-    if let Some(client) = chat_client {
-        let _ = client
-            .update_channel_partial(
-                "messaging",
-                channel_id,
-                json!({ "active_huddle_users": users }),
-            )
-            .await;
+    if let Some(client) = chat_client.clone() {
+        let ch_type = channel_type_for(channel_types, channel_id);
+        let channel_id = channel_id.to_owned();
+        tokio::spawn(async move {
+            let _ = client
+                .update_channel_partial(
+                    &ch_type,
+                    &channel_id,
+                    json!({ "active_huddle_users": users }),
+                )
+                .await;
+        });
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn connect_and_sync(
     creds: &StreamCredentials,
     user_id: &str,
     chat_client: &mut Option<StreamChatClient>,
+    last_connection_id: &mut Option<String>,
     users_cache: &mut HashMap<String, UserProfile>,
+    channel_types: &mut HashMap<String, String>,
     ws_fwd_tx: &mpsc::UnboundedSender<ChatEvent>,
     update_tx: &async_channel::Sender<BackendUpdate>,
 ) {
@@ -404,9 +496,17 @@ async fn connect_and_sync(
     let mut rx = client.subscribe();
     let fwd = ws_fwd_tx.clone();
     tokio::spawn(async move {
-        while let Ok(ev) = rx.recv().await {
-            if fwd.send(ev).is_err() {
-                break;
+        loop {
+            match rx.recv().await {
+                Ok(ev) => {
+                    if fwd.send(ev).is_err() {
+                        break;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                    warn!(skipped, "WS event receiver lagged; continuing");
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }
         }
     });
@@ -414,6 +514,7 @@ async fn connect_and_sync(
     match client.connect_ws().await {
         Ok(conn_id) => {
             info!(user = %user_id, conn = %conn_id, "backend connected to Stream Chat");
+            *last_connection_id = Some(conn_id.clone());
             let _ = update_tx
                 .send(BackendUpdate::Connected {
                     user_id: user_id.to_string(),
@@ -429,7 +530,7 @@ async fn connect_and_sync(
         }
     }
 
-    match sync_initial_channels(&client, user_id, users_cache).await {
+    match sync_initial_channels(&client, user_id, users_cache, channel_types).await {
         Ok(channels) => {
             let _ = update_tx
                 .send(BackendUpdate::SyncedState {
@@ -452,6 +553,7 @@ async fn sync_initial_channels(
     client: &StreamChatClient,
     user_id: &str,
     users_cache: &mut HashMap<String, UserProfile>,
+    channel_types: &mut HashMap<String, String>,
 ) -> Result<Vec<SlackChannel>> {
     let resp = client
         .query_channels(json!({ "members": { "$in": [user_id] } }), 50, 30)
@@ -475,12 +577,15 @@ async fn sync_initial_channels(
         .iter()
         .map(|c| SlackChannel::from_stream(c, user_id, users_cache))
         .collect();
-    channels.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    for ch in &channels {
+        channel_types.insert(ch.id.clone(), ch.channel_type.clone());
+    }
+    channels.sort_by_cached_key(|a| a.name.to_lowercase());
     Ok(channels)
 }
 
 async fn handle_ws_event(
-    ev: ChatEvent,
+    mut ev: ChatEvent,
     current_user_id: &str,
     users_cache: &mut HashMap<String, UserProfile>,
     update_tx: &async_channel::Sender<BackendUpdate>,
@@ -491,7 +596,7 @@ async fn handle_ws_event(
 
     let channel_id = ev
         .channel_id
-        .clone()
+        .take()
         .or_else(|| {
             ev.cid
                 .as_deref()
@@ -565,14 +670,7 @@ async fn handle_ws_event(
                         })
                         .await;
                 }
-                if let Some(arr) = ch
-                    .custom_value("active_huddle_users")
-                    .and_then(|v| v.as_array())
-                {
-                    let users = arr
-                        .iter()
-                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
-                        .collect();
+                if let Some(users) = parse_string_array(ch.custom_value("active_huddle_users")) {
                     let _ = update_tx
                         .send(BackendUpdate::ChannelHuddleUsersUpdated {
                             channel_id: cid,

@@ -33,14 +33,6 @@ pub struct HuddleSnapshot {
     pub participants: Vec<HuddleParticipant>,
 }
 
-#[derive(Debug, Clone)]
-pub enum HuddleEvent {
-    Joined(HuddleSnapshot),
-    Updated(HuddleSnapshot),
-    Left(String),
-    Error(String),
-}
-
 /// Active native Rust Stream Video SFU Huddle session backed by `getstream` + CoreAudio `cpal`.
 pub struct HuddleSession {
     channel_id: String,
@@ -148,7 +140,13 @@ impl HuddleSession {
                                         maybe_pcm = track.next_pcm() => {
                                             let Some(pcm) = maybe_pcm else { break };
                                             let rms = compute_rms_i16(&pcm.samples);
-                                            rms_map.write().await.insert(uid.clone(), rms);
+                                            let mut map = rms_map.write().await;
+                                            if let Some(slot) = map.get_mut(&uid) {
+                                                *slot = rms;
+                                            } else {
+                                                map.insert(uid.clone(), rms);
+                                            }
+                                            drop(map);
                                             if let (Some(h), Some(rs)) = (&io, &resampler) {
                                                 h.push_remote_pcm(&pcm, rs);
                                             }
@@ -187,10 +185,6 @@ impl HuddleSession {
 
     pub fn call_cid(&self) -> String {
         self.call.cid()
-    }
-
-    pub fn local_audio_track(&self) -> &LocalAudioTrack {
-        &self.local_track
     }
 
     /// Push a synthetic/test PCM frame directly into the published SFU Opus track.
@@ -277,5 +271,14 @@ impl HuddleSession {
             .context("leave Stream Video call")?;
         info!(channel = %self.channel_id, "left Stream Video Huddle");
         Ok(())
+    }
+}
+
+impl Drop for HuddleSession {
+    fn drop(&mut self) {
+        let _ = self.cancel.send(true);
+        if let Some(io) = &self.audio_io {
+            io.stop();
+        }
     }
 }

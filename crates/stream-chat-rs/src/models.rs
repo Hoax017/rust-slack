@@ -113,7 +113,8 @@ impl ChannelData {
     pub fn display_name(&self) -> &str {
         self.name
             .as_deref()
-            .or_else(|| self.custom_str("name"))
+            .filter(|s| !s.is_empty())
+            .or_else(|| self.custom_str("name").filter(|s| !s.is_empty()))
             .unwrap_or(&self.id)
     }
 }
@@ -226,4 +227,83 @@ pub struct ChatEvent {
     pub created_at: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn flexible_timestamp_deserialization() {
+        // ISO-8601 string (REST responses)
+        let iso_msg: Message = serde_json::from_value(json!({
+            "id": "m1",
+            "text": "hello",
+            "created_at": "2026-03-15T12:34:56Z"
+        }))
+        .expect("deserialize ISO timestamp");
+        assert_eq!(iso_msg.created_at.as_deref(), Some("2026-03-15T12:34:56Z"));
+
+        // Unix nanoseconds integer (Stream `/api/v2/connect` WS frames)
+        // 2026-03-15T12:34:56Z = 1773578096s = 1_773_578_096_000_000_000 ns
+        let ns_event: ChatEvent = serde_json::from_value(json!({
+            "type": "message.new",
+            "created_at": 1_773_578_096_000_000_000_i64,
+            "message": {
+                "id": "m2",
+                "text": "from ws",
+                "created_at": 1_773_578_096_500_000_000_i64
+            }
+        }))
+        .expect("deserialize nanosecond timestamp");
+        assert_eq!(
+            ns_event.created_at.as_deref(),
+            Some("2026-03-15T12:34:56+00:00")
+        );
+        assert_eq!(
+            ns_event.message.as_ref().and_then(|m| m.created_at.as_deref()),
+            Some("2026-03-15T12:34:56.500+00:00")
+        );
+
+        // Unix milliseconds and seconds
+        let ms_msg: Message = serde_json::from_value(json!({
+            "id": "m3",
+            "created_at": 1_773_578_096_000_i64,
+            "updated_at": 1_773_578_096_i64,
+            "deleted_at": null
+        }))
+        .expect("deserialize ms/sec/null timestamps");
+        assert_eq!(
+            ms_msg.created_at.as_deref(),
+            Some("2026-03-15T12:34:56+00:00")
+        );
+        assert_eq!(
+            ms_msg.updated_at.as_deref(),
+            Some("2026-03-15T12:34:56+00:00")
+        );
+        assert_eq!(ms_msg.deleted_at, None);
+    }
+
+    #[test]
+    fn user_and_channel_display_name_helpers() {
+        let user: User = serde_json::from_value(json!({
+            "id": "alice",
+            "name": "",
+            "custom": { "title": "Engineer" }
+        }))
+        .expect("deserialize user");
+        assert_eq!(user.display_name(), "alice");
+        assert_eq!(user.custom_str("title"), Some("Engineer"));
+
+        let ch: ChannelData = serde_json::from_value(json!({
+            "id": "eng",
+            "type": "messaging",
+            "name": "",
+            "custom": { "name": "engineering", "starred": true }
+        }))
+        .expect("deserialize channel");
+        assert_eq!(ch.display_name(), "engineering");
+        assert!(ch.custom_bool("starred"));
+    }
 }

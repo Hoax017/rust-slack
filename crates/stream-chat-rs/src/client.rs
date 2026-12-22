@@ -52,7 +52,7 @@ impl StreamChatConfig {
 pub struct StreamChatClient {
     config: Arc<StreamChatConfig>,
     http: Client,
-    client_id: Arc<String>,
+    client_id: Arc<str>,
     connection_id: Arc<RwLock<Option<String>>>,
     events_tx: broadcast::Sender<ChatEvent>,
     shutdown_tx: Arc<watch::Sender<bool>>,
@@ -66,14 +66,14 @@ impl StreamChatClient {
             .build()
             .context("build reqwest client")?;
 
-        let client_id = format!("{}--{}", config.user_id, Uuid::new_v4());
+        let client_id: Arc<str> = format!("{}--{}", config.user_id, Uuid::new_v4()).into();
         let (events_tx, _) = broadcast::channel(512);
         let (shutdown_tx, _) = watch::channel(false);
 
         Ok(Self {
             config: Arc::new(config),
             http,
-            client_id: Arc::new(client_id),
+            client_id,
             connection_id: Arc::new(RwLock::new(None)),
             events_tx,
             shutdown_tx: Arc::new(shutdown_tx),
@@ -160,6 +160,15 @@ impl StreamChatClient {
 
                 if let Err(e) = sink.send(WsMessage::Text(auth_frame.to_string().into())).await {
                     warn!(user = %config.user_id, error = %e, "failed to send WS auth frame");
+                    if let Some(tx) = ready_tx.take() {
+                        let _ = tx.send(Err(anyhow!("failed to send WS auth frame: {e}")));
+                        break;
+                    }
+                    tokio::select! {
+                        _ = shutdown_rx.changed() => break,
+                        _ = tokio::time::sleep(Duration::from_millis(backoff_ms)) => {}
+                    }
+                    backoff_ms = (backoff_ms * 2).min(10_000);
                     continue;
                 }
 
@@ -175,7 +184,7 @@ impl StreamChatClient {
                         _ = ping_interval.tick() => {
                             let ping = json!([{
                                 "type": "health.check",
-                                "client_id": client_id.as_str(),
+                                "client_id": &*client_id,
                             }]);
                             if let Err(e) = sink.send(WsMessage::Text(ping.to_string().into())).await {
                                 warn!(user = %config.user_id, error = %e, "WS health.check send failed");
@@ -199,14 +208,20 @@ impl StreamChatClient {
                                                 warn!(user = %config.user_id, error = %msg, "Stream Chat WS connection.error");
                                                 if let Some(tx) = ready_tx.take() {
                                                     let _ = tx.send(Err(anyhow!("Stream Chat WS auth error: {msg}")));
+                                                    return;
                                                 }
                                                 break;
                                             }
-                                            if let Some(cid) = ev.connection_id.clone() {
-                                                *conn_id_slot.write().await = Some(cid.clone());
+                                            if let Some(cid) = ev.connection_id.as_deref() {
+                                                {
+                                                    let mut slot = conn_id_slot.write().await;
+                                                    if slot.as_deref() != Some(cid) {
+                                                        *slot = Some(cid.to_owned());
+                                                    }
+                                                }
                                                 if let Some(tx) = ready_tx.take() {
                                                     info!(user = %config.user_id, connection_id = %cid, "Stream Chat WS connected");
-                                                    let _ = tx.send(Ok(cid));
+                                                    let _ = tx.send(Ok(cid.to_owned()));
                                                 }
                                             }
                                             let _ = events_tx.send(ev);
@@ -255,23 +270,25 @@ impl StreamChatClient {
         include_connection_id: bool,
     ) -> reqwest::RequestBuilder {
         let url = format!("{}{}", self.config.base_url, path);
-        let mut query: Vec<(&str, String)> = vec![
-            ("api_key", self.config.api_key.clone()),
-            ("user_id", self.config.user_id.clone()),
-        ];
-        if include_connection_id
-            && let Some(cid) = self.connection_id.read().await.clone()
-        {
-            query.push(("connection_id", cid));
-        }
-
-        self.http
+        let mut req = self
+            .http
             .request(method, url)
-            .query(&query)
+            .query(&[
+                ("api_key", self.config.api_key.as_str()),
+                ("user_id", self.config.user_id.as_str()),
+            ])
             .header("Authorization", &self.config.user_token)
             .header("stream-auth-type", "jwt")
             .header("x-stream-client", USER_AGENT)
-            .header("x-client-request-id", Uuid::new_v4().to_string())
+            .header("x-client-request-id", Uuid::new_v4().to_string());
+
+        if include_connection_id
+            && let Some(cid) = self.connection_id.read().await.as_deref()
+        {
+            req = req.query(&[("connection_id", cid)]);
+        }
+
+        req
     }
 
     /// Query all channels the user is a member of and watch them over our active WebSocket.
@@ -300,32 +317,6 @@ impl StreamChatClient {
             .context("POST /channels")?;
 
         parse_json_response(resp, "query_channels").await
-    }
-
-    /// Query and watch a single channel (also useful for paginating older messages).
-    pub async fn query_channel(
-        &self,
-        channel_type: &str,
-        channel_id: &str,
-        message_limit: u32,
-    ) -> Result<ChannelResponse> {
-        let path = format!("/channels/{channel_type}/{channel_id}/query");
-        let body = json!({
-            "state": true,
-            "watch": true,
-            "presence": true,
-            "messages": { "limit": message_limit },
-        });
-
-        let resp = self
-            .authed_request(reqwest::Method::POST, &path, true)
-            .await
-            .json(&body)
-            .send()
-            .await
-            .with_context(|| format!("POST {path}"))?;
-
-        parse_json_response(resp, "query_channel").await
     }
 
     /// Send a new message (or thread reply when `parent_id` is `Some`).
@@ -474,6 +465,27 @@ async fn parse_json_response<T: serde::de::DeserializeOwned>(
     if !status.is_success() {
         bail!("{op} failed ({status}): {body}");
     }
-    serde_json::from_str(&body)
-        .with_context(|| format!("{op}: decode JSON response: {}", &body[..body.len().min(300)]))
+    serde_json::from_str(&body).with_context(|| {
+        let end = body.floor_char_boundary(300);
+        format!("{op}: decode JSON response: {}", &body[..end])
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ws_url_derivation() {
+        let mut cfg = StreamChatConfig::new("key123", "alice", "tok");
+        assert_eq!(cfg.ws_base_url(), "wss://chat.stream-io-api.com");
+
+        let ws = build_ws_url(&cfg).expect("build wss URL");
+        assert_eq!(ws.scheme(), "wss");
+        assert_eq!(ws.path(), "/api/v2/connect");
+        assert!(ws.query().unwrap().contains("api_key=key123"));
+
+        cfg.base_url = "http://localhost:3000".into();
+        assert_eq!(cfg.ws_base_url(), "ws://localhost:3000");
+    }
 }

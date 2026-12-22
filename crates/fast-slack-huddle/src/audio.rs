@@ -101,21 +101,25 @@ impl AudioIoHandle {
                     runtime_handle.spawn(async move {
                         let resampler = Resampler::new(OPUS_SAMPLE_RATE, 1);
                         let samples_per_20ms = (in_rate as usize / 50) * in_channels as usize;
-                        let mut scratch = Vec::with_capacity(samples_per_20ms);
+                        let mut raw_frame = PcmFrame::new(
+                            Vec::with_capacity(samples_per_20ms * 2),
+                            in_rate,
+                            in_channels,
+                        );
                         let mut tick = tokio::time::interval(Duration::from_millis(20));
 
                         loop {
                             tokio::select! {
                                 _ = cancel_task.changed() => break,
                                 _ = tick.tick() => {
-                                    scratch.clear();
+                                    raw_frame.samples.clear();
                                     let avail = cap_cons.occupied_len().min(samples_per_20ms * 2);
                                     for _ in 0..avail {
                                         if let Some(s) = cap_cons.try_pop() {
-                                            scratch.push(s);
+                                            raw_frame.samples.push(s);
                                         }
                                     }
-                                    if scratch.is_empty() {
+                                    if raw_frame.samples.is_empty() {
                                         continue;
                                     }
                                     if mic_muted.load(Ordering::Relaxed) {
@@ -123,14 +127,9 @@ impl AudioIoHandle {
                                         continue;
                                     }
 
-                                    let rms = compute_rms_i16(&scratch);
+                                    let rms = compute_rms_i16(&raw_frame.samples);
                                     local_rms_bits.store(rms.to_bits(), Ordering::Relaxed);
 
-                                    let raw_frame = PcmFrame::new(
-                                        scratch.clone(),
-                                        in_rate,
-                                        in_channels,
-                                    );
                                     let opus_frame = resampler.resample(&raw_frame);
                                     match local_track.write_pcm(opus_frame).await {
                                         Ok(()) | Err(RtcError::PcmQueueOverflow { .. }) => {}
@@ -147,11 +146,9 @@ impl AudioIoHandle {
                     Some(stream)
                 });
 
-                // Keep CoreAudio streams alive until canceled.
-                let wait_rx = cancel_rx;
-                while !*wait_rx.borrow() {
-                    std::thread::sleep(Duration::from_millis(50));
-                }
+                // Keep CoreAudio streams alive until canceled (event-driven, zero polling).
+                let mut wait_rx = cancel_rx;
+                let _ = runtime_handle.block_on(wait_rx.wait_for(|&stopped| stopped));
                 debug!("CoreAudio thread shutting down");
             })
             .expect("spawn audio thread");
@@ -170,10 +167,11 @@ impl AudioIoHandle {
     /// Push a decoded remote `PcmFrame` into the lock-free CoreAudio playback ring buffer.
     pub fn push_remote_pcm(&self, frame: &PcmFrame, resampler: &Resampler) {
         let converted = resampler.resample(frame);
-        let floats = converted.to_f32();
         if let Ok(mut prod) = self.playback_tx.lock() {
-            for s in floats {
-                let _ = prod.try_push(s);
+            for &s in &converted.samples {
+                if prod.try_push(f32::from(s) / 32768.0).is_err() {
+                    break;
+                }
             }
         }
     }
@@ -200,9 +198,35 @@ pub fn compute_rms_i16(samples: &[i16]) -> f32 {
     let sum_sq: f64 = samples
         .iter()
         .map(|&s| {
-            let f = s as f64 / 32768.0;
+            let f = f64::from(s) / 32768.0;
             f * f
         })
         .sum();
     (sum_sq / samples.len() as f64).sqrt() as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compute_rms_i16;
+
+    #[test]
+    fn compute_rms_i16_empty_and_silent() {
+        assert_eq!(compute_rms_i16(&[]), 0.0);
+        assert_eq!(compute_rms_i16(&[0; 960]), 0.0);
+    }
+
+    #[test]
+    fn compute_rms_i16_full_scale_and_mid_levels() {
+        let full_neg = compute_rms_i16(&[i16::MIN; 256]);
+        assert!((full_neg - 1.0).abs() < 1e-6, "expected ~1.0, got {full_neg}");
+
+        let full_pos = compute_rms_i16(&[i16::MAX; 256]);
+        assert!(
+            (full_pos - (32767.0 / 32768.0)).abs() < 1e-5,
+            "expected ~0.99997, got {full_pos}"
+        );
+
+        let half = compute_rms_i16(&[16_384, -16_384, 16_384, -16_384]);
+        assert!((half - 0.5).abs() < 1e-6, "expected 0.5, got {half}");
+    }
 }
