@@ -16,5 +16,9 @@ Cargo.lock
 *.swp
 *.swo
 
+# Python bytecode
+__pycache__/
+*.pyc
+
 # Rendered media artifacts (reproducible via tools/promo/build_promo.sh)
 docs/promo/*.mp4
