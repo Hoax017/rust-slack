@@ -1,6 +1,10 @@
 mod app;
 mod assets;
+mod components;
+mod composer;
+mod markdown;
 mod message_feed;
+mod quick_switcher;
 mod rail;
 mod right_pane;
 mod sidebar;

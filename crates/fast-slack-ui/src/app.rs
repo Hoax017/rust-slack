@@ -6,9 +6,10 @@ use fast_slack_core::{
 };
 use fast_slack_huddle::HuddleSnapshot;
 use gpui::{
-    Context, Entity, FocusHandle, Focusable, KeyDownEvent, ScrollHandle, SharedString, Window, div,
-    prelude::*, px, rgb, rgba, svg,
+    Context, Entity, FocusHandle, Focusable, KeyDownEvent, ScrollHandle, Window, div, prelude::*,
+    px,
 };
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
@@ -131,15 +132,11 @@ impl SlackApp {
         cx.subscribe(&switcher_input, |this: &mut Self, _, ev: &TextInputEvent, cx| {
             match ev {
                 TextInputEvent::Changed(_) => cx.notify(),
-                TextInputEvent::Escape => {
-                    this.quick_switcher_open = false;
-                    cx.notify();
-                }
+                TextInputEvent::Escape => this.close_quick_switcher(cx),
                 TextInputEvent::Submitted(query) => {
                     if let Some(ch_id) = this.first_matching_channel(query) {
                         this.select_channel(ch_id, cx);
-                        this.quick_switcher_open = false;
-                        cx.notify();
+                        this.close_quick_switcher(cx);
                     }
                 }
             }
@@ -162,14 +159,16 @@ impl SlackApp {
         })
         .detach();
 
-        // In `--bench-scroll` mode, drive an active 120Hz scroll pump (8.33ms cadence)
-        // after initial layout/WSS sync so we measure real GPUI layout + Metal paint latency.
+        // In `--bench-scroll` mode, drive a 120Hz scroll pump after initial layout/WSS sync
+        // and report actual GPUI Render::render frame-to-frame deltas from `frame_times_ms`.
         if bench_scroll {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(Duration::from_millis(800)).await;
-                let mut latencies_ms = Vec::with_capacity(180);
+                let _ = this.update(cx, |app, _| {
+                    app.frame_times_ms.clear();
+                    app.last_frame_at = None;
+                });
                 for frame in 0..180usize {
-                    let t0 = Instant::now();
                     let ok = this
                         .update(cx, |app, cx| {
                             let offset_y = -(((frame as f32) * 19.0) % 1200.0);
@@ -181,23 +180,21 @@ impl SlackApp {
                         break;
                     }
                     cx.background_executor().timer(Duration::from_micros(8333)).await;
-                    latencies_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
                 }
+                cx.background_executor().timer(Duration::from_millis(50)).await;
+                let mut latencies_ms: Vec<f64> = this
+                    .read_with(cx, |app, _| app.frame_times_ms.iter().copied().collect())
+                    .unwrap_or_default();
                 latencies_ms.sort_by(|a, b| a.total_cmp(b));
                 if !latencies_ms.is_empty() {
-                    let p50 = latencies_ms[latencies_ms.len() / 2];
-                    let p95 = latencies_ms[(latencies_ms.len() * 95) / 100];
-                    let p99 = latencies_ms[(latencies_ms.len() * 99) / 100];
-                    let avg = latencies_ms.iter().sum::<f64>() / latencies_ms.len() as f64;
+                    let n = latencies_ms.len();
+                    let p50 = latencies_ms[n / 2];
+                    let p95 = latencies_ms[((n * 95) / 100).min(n - 1)];
+                    let p99 = latencies_ms[((n * 99) / 100).min(n - 1)];
+                    let avg = latencies_ms.iter().sum::<f64>() / n as f64;
                     let fps = if avg > 0.0 { 1000.0 / avg } else { 0.0 };
                     println!(
-                        "BENCH_RESULT frames={} avg_ms={:.2} p50_ms={:.2} p95_ms={:.2} p99_ms={:.2} est_fps={:.1}",
-                        latencies_ms.len(),
-                        avg,
-                        p50,
-                        p95,
-                        p99,
-                        fps
+                        "BENCH_RESULT frames={n} avg_ms={avg:.2} p50_ms={p50:.2} p95_ms={p95:.2} p99_ms={p99:.2} est_fps={fps:.1}"
                     );
                     let _ = std::io::Write::flush(&mut std::io::stdout());
                 }
@@ -258,15 +255,14 @@ impl SlackApp {
                 self.users = users;
                 self.channels = channels;
                 // Keep active channel if present, otherwise pick dm-alice-bob or first channel
-                if !self.channels.iter().any(|c| c.id == self.active_channel_id) {
-                    if let Some(first) = self
+                if !self.channels.iter().any(|c| c.id == self.active_channel_id)
+                    && let Some(first) = self
                         .channels
                         .iter()
                         .find(|c| c.id == "dm-alice-bob")
                         .or_else(|| self.channels.first())
-                    {
-                        self.active_channel_id = first.id.clone();
-                    }
+                {
+                    self.active_channel_id = first.id.clone();
                 }
                 self.sync_composer_placeholder(cx);
                 self.feed_scroll.scroll_to_bottom();
@@ -276,6 +272,7 @@ impl SlackApp {
                 message,
             } => {
                 if let Some(ch) = self.channels.iter_mut().find(|c| c.id == channel_id) {
+                    let from_other_user = message.user_id != self.current_user_id;
                     if let Some(parent_id) = &message.parent_id {
                         let replies = ch.threads.entry(parent_id.clone()).or_default();
                         if !replies.iter().any(|m| m.id == message.id) {
@@ -298,7 +295,9 @@ impl SlackApp {
                     }
 
                     if channel_id != self.active_channel_id {
-                        ch.unread_count = ch.unread_count.saturating_add(1);
+                        if from_other_user {
+                            ch.unread_count = ch.unread_count.saturating_add(1);
+                        }
                     } else {
                         self.feed_scroll.scroll_to_bottom();
                     }
@@ -403,11 +402,11 @@ impl SlackApp {
         self.channels.iter().find(|c| c.id == self.active_channel_id)
     }
 
-    pub fn current_user_profile(&self) -> UserProfile {
+    pub fn current_user_profile(&self) -> Cow<'_, UserProfile> {
         self.users
             .get(&self.current_user_id)
-            .cloned()
-            .unwrap_or_else(|| UserProfile::fallback(&self.current_user_id))
+            .map(Cow::Borrowed)
+            .unwrap_or_else(|| Cow::Owned(UserProfile::fallback(&self.current_user_id)))
     }
 
     pub fn select_workspace(&mut self, workspace_id: String, cx: &mut Context<Self>) {
@@ -443,22 +442,31 @@ impl SlackApp {
     pub fn navigate_back(&mut self, cx: &mut Context<Self>) {
         if self.nav_cursor > 0 {
             self.nav_cursor -= 1;
-            if let Some(cid) = self.nav_history.get(self.nav_cursor).cloned() {
-                self.active_channel_id = cid;
-                self.sync_composer_placeholder(cx);
-                cx.notify();
-            }
+            self.apply_nav_cursor(cx);
         }
     }
 
     pub fn navigate_forward(&mut self, cx: &mut Context<Self>) {
         if self.nav_cursor + 1 < self.nav_history.len() {
             self.nav_cursor += 1;
-            if let Some(cid) = self.nav_history.get(self.nav_cursor).cloned() {
-                self.active_channel_id = cid;
-                self.sync_composer_placeholder(cx);
-                cx.notify();
+            self.apply_nav_cursor(cx);
+        }
+    }
+
+    fn apply_nav_cursor(&mut self, cx: &mut Context<Self>) {
+        if let Some(cid) = self.nav_history.get(self.nav_cursor).cloned() {
+            self.active_channel_id = cid.clone();
+            if matches!(self.right_pane, RightPane::Thread(_)) {
+                self.right_pane = RightPane::None;
             }
+            if let Some(ch) = self.channels.iter_mut().find(|c| c.id == cid) {
+                ch.unread_count = 0;
+                self.active_workspace_id = ch.workspace_id.clone();
+            }
+            self.backend.send(BackendCommand::SelectChannel { channel_id: cid });
+            self.sync_composer_placeholder(cx);
+            self.feed_scroll.scroll_to_bottom();
+            cx.notify();
         }
     }
 
@@ -490,29 +498,46 @@ impl SlackApp {
         });
     }
 
+    pub fn open_quick_switcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.quick_switcher_open = true;
+        let fh = self.switcher_input.read(cx).focus_handle(cx);
+        window.focus(&fh);
+        cx.notify();
+    }
+
+    pub fn close_quick_switcher(&mut self, cx: &mut Context<Self>) {
+        self.quick_switcher_open = false;
+        self.switcher_input.update(cx, |inp, cx| inp.clear(cx));
+        cx.notify();
+    }
+
+    pub fn toggle_active_channel_star(&mut self, cx: &mut Context<Self>) {
+        if let Some(ch) = self
+            .channels
+            .iter_mut()
+            .find(|c| c.id == self.active_channel_id)
+        {
+            ch.starred = !ch.starred;
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_canvas_pane(&mut self, cx: &mut Context<Self>) {
+        self.right_pane = if self.right_pane == RightPane::Canvas {
+            RightPane::None
+        } else {
+            RightPane::Canvas
+        };
+        cx.notify();
+    }
+
     pub fn send_channel_message(&mut self, text: String, cx: &mut Context<Self>) {
         let channel_id = self.active_channel_id.clone();
-        let me = self.current_user_profile();
-        let now_str = chrono::Local::now().format("%-I:%M %p").to_string();
+        let optimistic = self.make_optimistic_message(&channel_id, &text, None);
 
         // Instant optimistic echo for sub-8ms perceived latency
         if let Some(ch) = self.channels.iter_mut().find(|c| c.id == channel_id) {
-            ch.messages.push(SlackMessage {
-                id: format!("pending-{}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)),
-                channel_id: channel_id.clone(),
-                user_id: me.id.clone(),
-                author_name: me.name,
-                author_initials: me.initials,
-                author_color: me.avatar_color,
-                text: text.clone(),
-                timestamp_iso: chrono::Utc::now().to_rfc3339(),
-                display_time: now_str,
-                date_label: "Today".into(),
-                parent_id: None,
-                reply_count: 0,
-                reactions: Vec::new(),
-                pending: true,
-            });
+            ch.messages.push(optimistic);
         }
 
         self.backend.send(BackendCommand::SendTyping {
@@ -534,29 +559,14 @@ impl SlackApp {
         };
         let parent_id = parent_id.clone();
         let channel_id = self.active_channel_id.clone();
-        let me = self.current_user_profile();
-        let now_str = chrono::Local::now().format("%-I:%M %p").to_string();
+        let optimistic =
+            self.make_optimistic_message(&channel_id, &text, Some(parent_id.clone()));
 
         if let Some(ch) = self.channels.iter_mut().find(|c| c.id == channel_id) {
             ch.threads
                 .entry(parent_id.clone())
                 .or_default()
-                .push(SlackMessage {
-                    id: format!("pending-reply-{}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)),
-                    channel_id: channel_id.clone(),
-                    user_id: me.id,
-                    author_name: me.name,
-                    author_initials: me.initials,
-                    author_color: me.avatar_color,
-                    text: text.clone(),
-                    timestamp_iso: chrono::Utc::now().to_rfc3339(),
-                    display_time: now_str,
-                    date_label: "Today".into(),
-                    parent_id: Some(parent_id.clone()),
-                    reply_count: 0,
-                    reactions: Vec::new(),
-                    pending: true,
-                });
+                .push(optimistic);
         }
 
         self.backend.send(BackendCommand::SendMessage {
@@ -565,6 +575,39 @@ impl SlackApp {
             parent_id: Some(parent_id),
         });
         cx.notify();
+    }
+
+    fn make_optimistic_message(
+        &self,
+        channel_id: &str,
+        text: &str,
+        parent_id: Option<String>,
+    ) -> SlackMessage {
+        let me = self.current_user_profile();
+        let prefix = if parent_id.is_some() {
+            "pending-reply"
+        } else {
+            "pending"
+        };
+        SlackMessage {
+            id: format!(
+                "{prefix}-{}",
+                chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+            ),
+            channel_id: channel_id.to_string(),
+            user_id: me.id.clone(),
+            author_name: me.name.clone(),
+            author_initials: me.initials.clone(),
+            author_color: me.avatar_color,
+            text: text.to_string(),
+            timestamp_iso: chrono::Utc::now().to_rfc3339(),
+            display_time: chrono::Local::now().format("%-I:%M %p").to_string(),
+            date_label: "Today".into(),
+            parent_id,
+            reply_count: 0,
+            reactions: Vec::new(),
+            pending: true,
+        }
     }
 
     pub fn open_thread(&mut self, parent_message_id: String, cx: &mut Context<Self>) {
@@ -655,14 +698,6 @@ impl SlackApp {
         });
     }
 
-    fn first_matching_channel(&self, query: &str) -> Option<String> {
-        let q = query.trim().to_lowercase();
-        self.channels
-            .iter()
-            .find(|c| q.is_empty() || c.name.to_lowercase().contains(&q) || c.id.to_lowercase().contains(&q))
-            .map(|c| c.id.clone())
-    }
-
     fn handle_global_key(
         &mut self,
         event: &KeyDownEvent,
@@ -674,12 +709,11 @@ impl SlackApp {
         if mods.platform {
             match key {
                 "k" => {
-                    self.quick_switcher_open = !self.quick_switcher_open;
                     if self.quick_switcher_open {
-                        let fh = self.switcher_input.read(cx).focus_handle(cx);
-                        window.focus(&fh);
+                        self.close_quick_switcher(cx);
+                    } else {
+                        self.open_quick_switcher(window, cx);
                     }
-                    cx.notify();
                     cx.stop_propagation();
                 }
                 "1" => {
@@ -701,7 +735,9 @@ impl SlackApp {
                 _ => {}
             }
         } else if key == "escape" {
-            self.quick_switcher_open = false;
+            if self.quick_switcher_open {
+                self.close_quick_switcher(cx);
+            }
             self.workspace_menu_open = false;
             self.profile_menu_open = false;
             cx.notify();
@@ -727,148 +763,6 @@ impl SlackApp {
             return 8.3;
         }
         self.frame_times_ms.iter().sum::<f64>() / self.frame_times_ms.len() as f64
-    }
-
-    fn render_quick_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let query = self.switcher_input.read(cx).value().trim().to_lowercase();
-        let matches: Vec<&SlackChannel> = self
-            .channels
-            .iter()
-            .filter(|c| {
-                query.is_empty()
-                    || c.name.to_lowercase().contains(&query)
-                    || c.workspace_id.to_lowercase().contains(&query)
-            })
-            .take(10)
-            .collect();
-        let t = self.theme;
-
-        div()
-            .id("quick-switcher-backdrop")
-            .absolute()
-            .inset_0()
-            .bg(rgba(0x00000099))
-            .flex()
-            .justify_center()
-            .pt(px(84.0))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.quick_switcher_open = false;
-                cx.notify();
-            }))
-            .child(
-                div()
-                    .id("quick-switcher-dialog")
-                    .w(px(600.0))
-                    .max_h(px(460.0))
-                    .bg(t.surface_bg)
-                    .border_1()
-                    .border_color(t.border)
-                    .rounded(px(12.0))
-                    .shadow_lg()
-                    .flex()
-                    .flex_col()
-                    .overflow_hidden()
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(
-                        div()
-                            .h(px(48.0))
-                            .px_4()
-                            .border_b_1()
-                            .border_color(t.border_subtle)
-                            .flex()
-                            .items_center()
-                            .gap_2p5()
-                            .child(svg().path("icons/search.svg").size(px(17.0)).text_color(t.text_muted))
-                            .child(div().flex_1().child(self.switcher_input.clone()))
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(t.text_muted)
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded(px(4.0))
-                                    .bg(t.canvas_bg)
-                                    .child("ESC"),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .px_4()
-                            .pt_2p5()
-                            .pb_1()
-                            .text_size(px(11.0))
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .text_color(t.text_muted)
-                            .child("RECENT"),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .pb_2()
-                            .children(matches.into_iter().map(|ch| {
-                                let cid = ch.id.clone();
-                                let icon_path = match ch.kind {
-                                    ChannelKind::Public => "icons/hash.svg",
-                                    ChannelKind::Private => "icons/lock.svg",
-                                    ChannelKind::Dm => "icons/dms.svg",
-                                };
-                                div()
-                                    .id(SharedString::from(format!("qs-{cid}")))
-                                    .px_4()
-                                    .h(px(34.0))
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(t.sidebar_active).text_color(rgb(0xFFFFFF)))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.select_channel(cid.clone(), cx);
-                                        this.quick_switcher_open = false;
-                                        cx.notify();
-                                    }))
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(
-                                                svg()
-                                                    .path(icon_path)
-                                                    .size(px(15.0))
-                                                    .text_color(t.text_muted),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(px(14.0))
-                                                    .text_color(t.text_primary)
-                                                    .child(ch.name.clone()),
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .text_color(t.text_muted)
-                                            .child(ch.workspace_id.clone()),
-                                    )
-                            })),
-                    )
-                    .child(
-                        div()
-                            .h(px(32.0))
-                            .px_4()
-                            .border_t_1()
-                            .border_color(t.border_subtle)
-                            .bg(t.canvas_bg)
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .text_size(px(11.0))
-                            .text_color(t.text_muted)
-                            .child("Jump to any channel, private group, or direct message")
-                            .child("↵ select · esc close"),
-                    ),
-            )
     }
 }
 

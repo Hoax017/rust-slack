@@ -1,5 +1,6 @@
 use crate::app::{NavTab, RightPane, SlackApp};
-use gpui::{Context, Focusable, SharedString, div, prelude::*, px, rgb, rgba, svg};
+use crate::components::{avatar_badge, mono_icon};
+use gpui::{Context, FontWeight, SharedString, div, prelude::*, px, rgb, rgba};
 
 impl SlackApp {
     pub fn render_rail(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -31,34 +32,22 @@ impl SlackApp {
                     .flex_col()
                     .items_center()
                     .gap_3p5()
-                    // Workspace Switcher Icon (36x36, rounded 8px; white ring ONLY when open)
                     .child(
-                        div()
+                        avatar_badge(ws.short_name.clone(), ws.accent_hex, 36.0, 8.0, 14.0)
                             .id("workspace-switcher-btn")
-                            .size(px(36.0))
-                            .rounded(px(8.0))
-                            .bg(rgb(ws.accent_hex))
                             .when(self.workspace_menu_open, |d| {
                                 d.border_2().border_color(rgb(0xFFFFFF))
                             })
                             .when(!self.workspace_menu_open, |d| {
                                 d.border_1().border_color(rgba(0xFFFFFF28))
                             })
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(px(14.0))
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .text_color(rgb(0xFFFFFF))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.workspace_menu_open = !this.workspace_menu_open;
                                 this.profile_menu_open = false;
                                 cx.notify();
-                            }))
-                            .child(ws.short_name.clone()),
+                            })),
                     )
-                    // IA4 Nav items: Home, DMs, Activity, Files/Canvas, More
                     .child(self.rail_nav_item(
                         "rail-home",
                         "icons/home.svg",
@@ -104,10 +93,7 @@ impl SlackApp {
                             .gap_0p5()
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, window, cx| {
-                                this.quick_switcher_open = true;
-                                let fh = this.switcher_input.read(cx).focus_handle(cx);
-                                window.focus(&fh);
-                                cx.notify();
+                                this.open_quick_switcher(window, cx);
                             }))
                             .child(
                                 div()
@@ -117,12 +103,7 @@ impl SlackApp {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .child(
-                                        svg()
-                                            .path("icons/more.svg")
-                                            .size(px(20.0))
-                                            .text_color(t.rail_text_muted),
-                                    ),
+                                    .child(mono_icon("icons/more.svg", 20.0, t.rail_text_muted)),
                             )
                             .child(
                                 div()
@@ -151,38 +132,20 @@ impl SlackApp {
                             .cursor_pointer()
                             .hover(|s| s.bg(rgba(0xFFFFFF30)))
                             .on_click(cx.listener(|this, _, window, cx| {
-                                this.quick_switcher_open = true;
-                                let fh = this.switcher_input.read(cx).focus_handle(cx);
-                                window.focus(&fh);
-                                cx.notify();
+                                this.open_quick_switcher(window, cx);
                             }))
-                            .child(
-                                svg()
-                                    .path("icons/plus.svg")
-                                    .size(px(18.0))
-                                    .text_color(t.rail_text),
-                            ),
+                            .child(mono_icon("icons/plus.svg", 18.0, t.rail_text)),
                     )
                     .child(
-                        div()
+                        avatar_badge(me.initials.clone(), me.avatar_color, 36.0, 8.0, 13.0)
                             .id("rail-user-avatar")
                             .relative()
-                            .size(px(36.0))
-                            .rounded(px(8.0))
-                            .bg(rgb(me.avatar_color))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(px(13.0))
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .text_color(rgb(0xFFFFFF))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.profile_menu_open = !this.profile_menu_open;
                                 this.workspace_menu_open = false;
                                 cx.notify();
                             }))
-                            .child(me.initials.clone())
                             .child(
                                 div()
                                     .absolute()
@@ -240,16 +203,11 @@ impl SlackApp {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(
-                        svg()
-                            .path(if active { icon_filled } else { icon_outline })
-                            .size(px(20.0))
-                            .text_color(if active {
-                                t.rail_text
-                            } else {
-                                t.rail_text_muted
-                            }),
-                    )
+                    .child(mono_icon(
+                        if active { icon_filled } else { icon_outline },
+                        20.0,
+                        if active { t.rail_text } else { t.rail_text_muted },
+                    ))
                     .when(badge > 0, |d| {
                         d.child(
                             div()
@@ -266,7 +224,7 @@ impl SlackApp {
                                 .items_center()
                                 .justify_center()
                                 .text_size(px(10.0))
-                                .font_weight(gpui::FontWeight::BOLD)
+                                .font_weight(FontWeight::BOLD)
                                 .text_color(rgb(0xFFFFFF))
                                 .child(badge.to_string()),
                         )
@@ -276,9 +234,9 @@ impl SlackApp {
                 div()
                     .text_size(px(11.0))
                     .font_weight(if active {
-                        gpui::FontWeight::BOLD
+                        FontWeight::BOLD
                     } else {
-                        gpui::FontWeight::NORMAL
+                        FontWeight::NORMAL
                     })
                     .text_color(if active {
                         t.rail_text
@@ -291,7 +249,7 @@ impl SlackApp {
 
     pub fn render_workspace_popover(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
-        let active_id = self.active_workspace_id.clone();
+        let active_id = self.active_workspace_id.as_str();
 
         div()
             .id("workspace-popover-backdrop")
@@ -322,7 +280,7 @@ impl SlackApp {
                             .border_b_1()
                             .border_color(t.border_subtle)
                             .text_size(px(11.0))
-                            .font_weight(gpui::FontWeight::BOLD)
+                            .font_weight(FontWeight::BOLD)
                             .text_color(t.text_muted)
                             .child("WORKSPACES"),
                     )
@@ -351,19 +309,13 @@ impl SlackApp {
                                     .flex()
                                     .items_center()
                                     .gap_2p5()
-                                    .child(
-                                        div()
-                                            .size(px(32.0))
-                                            .rounded(px(7.0))
-                                            .bg(rgb(ws.accent_hex))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .text_size(px(12.0))
-                                            .font_weight(gpui::FontWeight::BOLD)
-                                            .text_color(rgb(0xFFFFFF))
-                                            .child(ws.short_name.clone()),
-                                    )
+                                    .child(avatar_badge(
+                                        ws.short_name.clone(),
+                                        ws.accent_hex,
+                                        32.0,
+                                        7.0,
+                                        12.0,
+                                    ))
                                     .child(
                                         div()
                                             .flex()
@@ -371,7 +323,7 @@ impl SlackApp {
                                             .child(
                                                 div()
                                                     .text_size(px(14.0))
-                                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                    .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(t.text_primary)
                                                     .child(ws.name.clone()),
                                             )
@@ -379,7 +331,10 @@ impl SlackApp {
                                                 div()
                                                     .text_size(px(12.0))
                                                     .text_color(t.text_muted)
-                                                    .child(format!("{} · {} channels", ws.domain, count)),
+                                                    .child(format!(
+                                                        "{} · {} channels",
+                                                        ws.domain, count
+                                                    )),
                                             ),
                                     ),
                             )
@@ -404,7 +359,7 @@ impl SlackApp {
     pub fn render_profile_popover(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
         let me = self.current_user_profile();
-        let active_uid = self.current_user_id.clone();
+        let active_uid = self.current_user_id.as_str();
 
         div()
             .id("profile-popover-backdrop")
@@ -437,19 +392,13 @@ impl SlackApp {
                             .flex()
                             .items_center()
                             .gap_2p5()
-                            .child(
-                                div()
-                                    .size(px(36.0))
-                                    .rounded(px(7.0))
-                                    .bg(rgb(me.avatar_color))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .text_size(px(13.0))
-                                    .font_weight(gpui::FontWeight::BOLD)
-                                    .text_color(rgb(0xFFFFFF))
-                                    .child(me.initials.clone()),
-                            )
+                            .child(avatar_badge(
+                                me.initials.clone(),
+                                me.avatar_color,
+                                36.0,
+                                7.0,
+                                13.0,
+                            ))
                             .child(
                                 div()
                                     .flex()
@@ -457,7 +406,7 @@ impl SlackApp {
                                     .child(
                                         div()
                                             .text_size(px(14.0))
-                                            .font_weight(gpui::FontWeight::BOLD)
+                                            .font_weight(FontWeight::BOLD)
                                             .text_color(t.text_primary)
                                             .child(me.name.clone()),
                                     )
@@ -475,7 +424,7 @@ impl SlackApp {
                             .pt_2()
                             .pb_1()
                             .text_size(px(11.0))
-                            .font_weight(gpui::FontWeight::BOLD)
+                            .font_weight(FontWeight::BOLD)
                             .text_color(t.text_muted)
                             .child("SWITCH CLIENT PROFILE"),
                     )
@@ -504,14 +453,24 @@ impl SlackApp {
                                     div()
                                         .flex()
                                         .flex_col()
-                                        .child(div().text_size(px(14.0)).text_color(t.text_primary).child(name))
-                                        .child(div().text_size(px(12.0)).text_color(t.text_muted).child(role)),
+                                        .child(
+                                            div()
+                                                .text_size(px(14.0))
+                                                .text_color(t.text_primary)
+                                                .child(name),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(12.0))
+                                                .text_color(t.text_muted)
+                                                .child(role),
+                                        ),
                                 )
                                 .when(selected, |d| {
                                     d.child(
                                         div()
                                             .text_size(px(12.0))
-                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(t.presence_green)
                                             .child("Active"),
                                     )

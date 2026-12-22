@@ -1,6 +1,8 @@
 use crate::app::{NavTab, RightPane, SlackApp};
+use crate::components::{avatar_badge, icon_btn, mono_icon};
 use fast_slack_core::{BackendCommand, ChannelKind, SlackChannel};
-use gpui::{Context, Focusable, SharedString, div, prelude::*, px, rgb, rgba, svg};
+use fast_slack_huddle::HuddleSnapshot;
+use gpui::{Context, FontWeight, SharedString, div, prelude::*, px, rgb, rgba};
 
 impl SlackApp {
     pub fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -92,16 +94,11 @@ impl SlackApp {
                             .child(
                                 div()
                                     .text_size(px(18.0))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .font_weight(FontWeight::BOLD)
                                     .text_color(t.sidebar_text_active)
                                     .child(ws.name.clone()),
                             )
-                            .child(
-                                svg()
-                                    .path("icons/chevron-down.svg")
-                                    .size(px(14.0))
-                                    .text_color(t.sidebar_text_muted),
-                            ),
+                            .child(mono_icon("icons/chevron-down.svg", 14.0, t.sidebar_text_muted)),
                     )
                     .child(
                         div()
@@ -109,50 +106,32 @@ impl SlackApp {
                             .items_center()
                             .gap_1()
                             .child(
-                                div()
-                                    .id("sidebar-filter-btn")
-                                    .size(px(30.0))
-                                    .rounded(px(6.0))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(t.sidebar_hover))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.quick_switcher_open = true;
-                                        let fh = this.switcher_input.read(cx).focus_handle(cx);
-                                        window.focus(&fh);
-                                        cx.notify();
-                                    }))
-                                    .child(
-                                        svg()
-                                            .path("icons/filter.svg")
-                                            .size(px(16.0))
-                                            .text_color(t.sidebar_text),
-                                    ),
+                                icon_btn(
+                                    "sidebar-filter-btn",
+                                    "icons/filter.svg",
+                                    30.0,
+                                    16.0,
+                                    6.0,
+                                    t.sidebar_text,
+                                    t.sidebar_hover,
+                                )
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_quick_switcher(window, cx);
+                                })),
                             )
                             .child(
-                                div()
-                                    .id("sidebar-compose-btn")
-                                    .size(px(30.0))
-                                    .rounded(px(6.0))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(t.sidebar_hover))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.quick_switcher_open = true;
-                                        let fh = this.switcher_input.read(cx).focus_handle(cx);
-                                        window.focus(&fh);
-                                        cx.notify();
-                                    }))
-                                    .child(
-                                        svg()
-                                            .path("icons/compose.svg")
-                                            .size(px(16.0))
-                                            .text_color(t.sidebar_text),
-                                    ),
+                                icon_btn(
+                                    "sidebar-compose-btn",
+                                    "icons/compose.svg",
+                                    30.0,
+                                    16.0,
+                                    6.0,
+                                    t.sidebar_text,
+                                    t.sidebar_hover,
+                                )
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_quick_switcher(window, cx);
+                                })),
                             ),
                     ),
             )
@@ -198,12 +177,7 @@ impl SlackApp {
                             "Canvases",
                             cx,
                             |this, cx| {
-                                this.right_pane = if this.right_pane == RightPane::Canvas {
-                                    RightPane::None
-                                } else {
-                                    RightPane::Canvas
-                                };
-                                cx.notify();
+                                this.toggle_canvas_pane(cx);
                             },
                         ))
                         .child(div().h(px(10.0)))
@@ -244,10 +218,7 @@ impl SlackApp {
                                     .cursor_pointer()
                                     .hover(|s| s.bg(t.sidebar_hover))
                                     .on_click(cx.listener(|this, _, window, cx| {
-                                        this.quick_switcher_open = true;
-                                        let fh = this.switcher_input.read(cx).focus_handle(cx);
-                                        window.focus(&fh);
-                                        cx.notify();
+                                        this.open_quick_switcher(window, cx);
                                     }))
                                     .child(
                                         div()
@@ -257,12 +228,11 @@ impl SlackApp {
                                             .flex()
                                             .items_center()
                                             .justify_center()
-                                            .child(
-                                                svg()
-                                                    .path("icons/plus.svg")
-                                                    .size(px(12.0))
-                                                    .text_color(t.sidebar_text_muted),
-                                            ),
+                                            .child(mono_icon(
+                                                "icons/plus.svg",
+                                                12.0,
+                                                t.sidebar_text_muted,
+                                            )),
                                     )
                                     .child(
                                         div()
@@ -285,7 +255,7 @@ impl SlackApp {
                     .children(dm_rows),
             )
             // Pinned bottom Slack Huddle Mini-Bar (sleek dark surface with monochrome icon controls)
-            .when_some(self.active_huddle.clone(), |d, huddle| {
+            .when_some(self.active_huddle.as_ref(), |d, huddle| {
                 d.child(self.render_sidebar_huddle_bar(huddle, cx))
             })
     }
@@ -313,12 +283,7 @@ impl SlackApp {
             .cursor_pointer()
             .hover(|s| s.bg(t.sidebar_hover))
             .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
-            .child(
-                svg()
-                    .path(icon_path)
-                    .size(px(16.0))
-                    .text_color(t.sidebar_text_muted),
-            )
+            .child(mono_icon(icon_path, 16.0, t.sidebar_text_muted))
             .child(label)
     }
 
@@ -341,7 +306,7 @@ impl SlackApp {
             .items_center()
             .gap_1p5()
             .text_size(px(14.0))
-            .font_weight(gpui::FontWeight::MEDIUM)
+            .font_weight(FontWeight::MEDIUM)
             .text_color(t.sidebar_text_muted)
             .cursor_pointer()
             .hover(|s| s.bg(t.sidebar_hover).text_color(t.sidebar_text))
@@ -349,16 +314,15 @@ impl SlackApp {
                 toggle(this);
                 cx.notify();
             }))
-            .child(
-                svg()
-                    .path(if open {
-                        "icons/chevron-down.svg"
-                    } else {
-                        "icons/chevron-right.svg"
-                    })
-                    .size(px(13.0))
-                    .text_color(t.sidebar_text_muted),
-            )
+            .child(mono_icon(
+                if open {
+                    "icons/chevron-down.svg"
+                } else {
+                    "icons/chevron-right.svg"
+                },
+                13.0,
+                t.sidebar_text_muted,
+            ))
             .child(title)
     }
 
@@ -383,6 +347,11 @@ impl SlackApp {
         let peer_profile = ch
             .dm_peer_id(&self.current_user_id)
             .and_then(|pid| self.users.get(pid));
+        let icon_color = if is_active || has_unread {
+            t.sidebar_text_active
+        } else {
+            t.sidebar_text_muted
+        };
 
         div()
             .id(SharedString::from(format!("{ns}-{cid}")))
@@ -410,73 +379,40 @@ impl SlackApp {
                     .gap_2()
                     .min_w_0()
                     .child(match ch.kind {
-                        ChannelKind::Public => svg()
-                            .path("icons/hash.svg")
-                            .size(px(15.0))
-                            .text_color(if is_active || has_unread {
-                                t.sidebar_text_active
-                            } else {
-                                t.sidebar_text_muted
-                            })
-                            .into_any_element(),
-                        ChannelKind::Private => svg()
-                            .path("icons/lock.svg")
-                            .size(px(14.0))
-                            .text_color(if is_active || has_unread {
-                                t.sidebar_text_active
-                            } else {
-                                t.sidebar_text_muted
-                            })
-                            .into_any_element(),
+                        ChannelKind::Public => {
+                            mono_icon("icons/hash.svg", 15.0, icon_color).into_any_element()
+                        }
+                        ChannelKind::Private => {
+                            mono_icon("icons/lock.svg", 14.0, icon_color).into_any_element()
+                        }
                         ChannelKind::Dm => {
                             let color = peer_profile.map(|u| u.avatar_color).unwrap_or(0x1264A3);
                             let initials = peer_profile
                                 .map(|u| u.initials.clone())
                                 .unwrap_or_else(|| "DM".into());
                             let online = peer_profile.is_some_and(|u| u.online);
-                            div()
+                            let row_bg = if is_active {
+                                t.sidebar_active
+                            } else {
+                                t.sidebar_bg
+                            };
+                            avatar_badge(initials, color, 20.0, 4.0, 10.0)
                                 .relative()
-                                .size(px(20.0))
-                                .rounded(px(4.0))
-                                .bg(rgb(color))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_size(px(10.0))
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .text_color(rgb(0xFFFFFF))
-                                .child(initials)
-                                .child(if online {
-                                    // Solid green presence dot
+                                .child(
                                     div()
                                         .absolute()
                                         .right(px(-2.0))
                                         .bottom(px(-2.0))
                                         .size(px(8.0))
                                         .rounded_full()
-                                        .bg(t.presence_green)
+                                        .bg(if online { t.presence_green } else { row_bg })
                                         .border_1()
-                                        .border_color(if is_active {
-                                            t.sidebar_active
+                                        .border_color(if online {
+                                            row_bg
                                         } else {
-                                            t.sidebar_bg
-                                        })
-                                } else {
-                                    // Authentic Slack hollow presence ring for offline/away
-                                    div()
-                                        .absolute()
-                                        .right(px(-2.0))
-                                        .bottom(px(-2.0))
-                                        .size(px(8.0))
-                                        .rounded_full()
-                                        .bg(if is_active {
-                                            t.sidebar_active
-                                        } else {
-                                            t.sidebar_bg
-                                        })
-                                        .border_1()
-                                        .border_color(t.sidebar_text_muted)
-                                })
+                                            t.sidebar_text_muted
+                                        }),
+                                )
                                 .into_any_element()
                         }
                     })
@@ -485,11 +421,11 @@ impl SlackApp {
                             .text_size(px(15.0))
                             .truncate()
                             .font_weight(if has_unread {
-                                gpui::FontWeight::BOLD
+                                FontWeight::BOLD
                             } else if is_active {
-                                gpui::FontWeight::MEDIUM
+                                FontWeight::MEDIUM
                             } else {
-                                gpui::FontWeight::NORMAL
+                                FontWeight::NORMAL
                             })
                             .text_color(if is_active || has_unread {
                                 t.sidebar_text_active
@@ -505,12 +441,7 @@ impl SlackApp {
                     .items_center()
                     .gap_1p5()
                     .when(has_huddle, |d| {
-                        d.child(
-                            svg()
-                                .path("icons/headphones.svg")
-                                .size(px(14.0))
-                                .text_color(t.presence_green),
-                        )
+                        d.child(mono_icon("icons/headphones.svg", 14.0, t.presence_green))
                     })
                     .when(show_red_pill, |d| {
                         d.child(
@@ -523,7 +454,7 @@ impl SlackApp {
                                 .items_center()
                                 .justify_center()
                                 .text_size(px(11.0))
-                                .font_weight(gpui::FontWeight::BOLD)
+                                .font_weight(FontWeight::BOLD)
                                 .text_color(rgb(0xFFFFFF))
                                 .child(ch.unread_count.to_string()),
                         )
@@ -533,7 +464,7 @@ impl SlackApp {
 
     fn render_sidebar_huddle_bar(
         &self,
-        huddle: fast_slack_huddle::HuddleSnapshot,
+        huddle: &HuddleSnapshot,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let t = self.theme;
@@ -584,12 +515,11 @@ impl SlackApp {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .child(
-                                        svg()
-                                            .path("icons/headphones.svg")
-                                            .size(px(15.0))
-                                            .text_color(t.presence_green),
-                                    ),
+                                    .child(mono_icon(
+                                        "icons/headphones.svg",
+                                        15.0,
+                                        t.presence_green,
+                                    )),
                             )
                             .child(
                                 div()
@@ -598,7 +528,7 @@ impl SlackApp {
                                     .child(
                                         div()
                                             .text_size(px(13.0))
-                                            .font_weight(gpui::FontWeight::BOLD)
+                                            .font_weight(FontWeight::BOLD)
                                             .text_color(rgb(0xFFFFFF))
                                             .child(ch_name),
                                     )
@@ -615,7 +545,6 @@ impl SlackApp {
                             ),
                     ),
             )
-            // Compact circular monochrome icon buttons matching real Slack huddle footer
             .child(
                 div()
                     .flex()
@@ -680,7 +609,7 @@ impl SlackApp {
             .h(px(32.0))
             .rounded(px(6.0))
             .bg(if danger {
-                rgb(0xCD2553).into()
+                rgb(0xCD2553)
             } else if active {
                 rgba(0xFFFFFF2E)
             } else {
@@ -688,7 +617,7 @@ impl SlackApp {
             })
             .hover(|s| {
                 s.bg(if danger {
-                    rgb(0xE01E5A).into()
+                    rgb(0xE01E5A)
                 } else {
                     rgba(0xFFFFFF24)
                 })
@@ -700,6 +629,6 @@ impl SlackApp {
             .on_click(cx.listener(move |this, _, _, _| {
                 this.backend.send(cmd.clone());
             }))
-            .child(svg().path(icon_path).size(px(15.0)).text_color(rgb(0xFFFFFF)))
+            .child(mono_icon(icon_path, 15.0, rgb(0xFFFFFF)))
     }
 }
