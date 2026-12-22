@@ -9,7 +9,7 @@ export const RemotionRoot: React.FC = () => {
       <Composition
         id="FastSlackLaunch"
         component={FastSlackLaunch}
-        durationInFrames={1710} // 28.50s @ 60fps
+        durationInFrames={1530} // 25.50s @ 60fps
         fps={60}
         width={3840} // True 4K UHD!
         height={2160}

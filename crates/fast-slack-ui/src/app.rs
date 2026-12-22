@@ -89,6 +89,7 @@ impl SlackApp {
         initial_user_id: String,
         bench_scroll: bool,
         demo_send: Option<(u64, String)>,
+        demo_tour: bool,
         cx: &mut Context<Self>,
     ) -> Self {
         let backend = spawn_backend(initial_user_id.clone());
@@ -192,6 +193,68 @@ impl SlackApp {
                         app.composer_input.update(cx, |inp, cx| inp.clear(cx));
                         app.send_channel_message(msg, cx);
                     }
+                });
+            })
+            .detach();
+        }
+
+        // Optional `--demo-tour`: drives silky 120Hz real feed scrolling (bottom -> top -> bottom)
+        // and opens the live Canvas split pane so promos show real GPU scrolling in action.
+        if demo_tour {
+            cx.spawn(async move |this, cx| {
+                // Wait for initial WSS hydration + bottom scroll settle
+                cx.background_executor().timer(Duration::from_millis(2600)).await;
+                let bottom_y: f32 = this
+                    .read_with(cx, |app, _| {
+                        let y: f32 = app.feed_scroll.offset().y.into();
+                        if y < -20.0 { y } else { -460.0 }
+                    })
+                    .unwrap_or(-460.0);
+
+                // 1. Smoothly scroll UP to top (1.9s @ 120Hz)
+                let up_steps = 228usize;
+                for i in 0..=up_steps {
+                    let p = i as f32 / up_steps as f32;
+                    let ease = 0.5 - 0.5 * (std::f32::consts::PI * p).cos();
+                    let y = bottom_y * (1.0 - ease);
+                    if this
+                        .update(cx, |app, cx| {
+                            app.feed_scroll.set_offset(gpui::point(px(0.0), px(y)));
+                            cx.notify();
+                        })
+                        .is_err()
+                    {
+                        return;
+                    }
+                    cx.background_executor().timer(Duration::from_micros(8333)).await;
+                }
+
+                cx.background_executor().timer(Duration::from_millis(220)).await;
+
+                // 2. Smoothly scroll BACK DOWN to bottom (1.8s @ 120Hz)
+                let down_steps = 216usize;
+                for i in 0..=down_steps {
+                    let p = i as f32 / down_steps as f32;
+                    let ease = 0.5 - 0.5 * (std::f32::consts::PI * p).cos();
+                    let y = bottom_y * ease;
+                    if this
+                        .update(cx, |app, cx| {
+                            app.feed_scroll.set_offset(gpui::point(px(0.0), px(y)));
+                            cx.notify();
+                        })
+                        .is_err()
+                    {
+                        return;
+                    }
+                    cx.background_executor().timer(Duration::from_micros(8333)).await;
+                }
+
+                cx.background_executor().timer(Duration::from_millis(240)).await;
+
+                // 3. Open live Canvas split pane cleanly
+                let _ = this.update(cx, |app, cx| {
+                    app.right_pane = RightPane::Canvas;
+                    cx.notify();
                 });
             })
             .detach();

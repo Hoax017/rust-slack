@@ -21,23 +21,23 @@ interface MetricCard {
 
 const METRICS: MetricCard[] = [
   { label: "Total RAM (RSS)", after: "70.5 MB", before: "1,172 MB", delta: "16.6× lower", delayFrames: 10 },
-  { label: "Physical Footprint", after: "58.0 MB", before: "579 MB", delta: "10.0× lower", delayFrames: 20 },
-  { label: "Cold Start (Ready)", after: "0.90 s", before: "2.95 s", delta: "3.3× faster", delayFrames: 30 },
-  { label: "Processes / Threads", after: "1 / 9", before: "7 / 131", delta: "14.6× fewer", delayFrames: 40 },
-  { label: "Idle CPU", after: "0.0%", before: "2.2%", delta: "Zero wakeups", delayFrames: 50 },
-  { label: "App Size", after: "20.8 MB", before: "273 MB", delta: "0 WebViews", delayFrames: 60 },
+  { label: "Physical Footprint", after: "58.0 MB", before: "579 MB", delta: "10.0× lower", delayFrames: 18 },
+  { label: "Cold Start (Ready)", after: "0.90 s", before: "2.95 s", delta: "3.3× faster", delayFrames: 26 },
+  { label: "Processes / Threads", after: "1 / 9", before: "7 / 131", delta: "14.6× fewer", delayFrames: 34 },
+  { label: "Idle CPU", after: "0.0%", before: "2.2%", delta: "Zero wakeups", delayFrames: 42 },
+  { label: "App Size", after: "20.8 MB", before: "273 MB", delta: "0 WebViews", delayFrames: 50 },
 ];
 
 /**
- * Scene 4 (20.00s – 28.50s / 510 frames @ 60fps, True 4K 3840x2160):
- * Clean matte frosted dark metric cards over the user's blurred sunset desktop photo,
- * holding steady for ~6.6 seconds over Lyria 3.5's natural resonant tail.
+ * Scene 4 (18.00s – 25.50s / 450 frames @ 60fps, True 4K 3840x2160):
+ * Ultra-clean, uncluttered Before/After metrics screen over the user's blurred sunset photo.
+ * Zero extra bottom footer clutter — just the punchy headline and 6 crisp cards holding ~6.2s.
  */
 export const EndMetricsScene: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
-  const fadeIn = interpolate(frame, [0, 22], [0, 1], {
+  const fadeIn = interpolate(frame, [0, 20], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
@@ -46,12 +46,6 @@ export const EndMetricsScene: React.FC = () => {
     frame,
     fps,
     config: { damping: 24, stiffness: 140 },
-  });
-
-  const footerSpring = spring({
-    frame: Math.max(0, frame - 74),
-    fps,
-    config: { damping: 24, stiffness: 130 },
   });
 
   return (
@@ -64,20 +58,20 @@ export const EndMetricsScene: React.FC = () => {
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          padding: "112px 240px",
+          padding: "120px 240px",
         }}
       >
         <div
           style={{
             textAlign: "center",
-            marginBottom: 84,
+            marginBottom: 104,
             transform: `translateY(${interpolate(headerSpring, [0, 1], [28, 0])}px)`,
             opacity: interpolate(headerSpring, [0, 1], [0, 1]),
           }}
         >
           <div
             style={{
-              fontSize: 104,
+              fontSize: 108,
               fontWeight: 700,
               color: "#F8FAFC",
               letterSpacing: "-0.03em",
@@ -86,26 +80,26 @@ export const EndMetricsScene: React.FC = () => {
           >
             Slack uses{" "}
             <span style={{ color: "#F87171" }}>1.17 GB</span> of RAM.{" "}
-            This one uses{" "}
+            Rust Slack uses{" "}
             <span style={{ color: "#4ADE80" }}>70 MB.</span>
           </div>
           <div
             style={{
-              marginTop: 24,
+              marginTop: 26,
               fontSize: 42,
               fontWeight: 400,
               color: "rgba(226, 232, 240, 0.78)",
             }}
           >
-            Measured side-by-side on Apple M4 Pro · macOS
+            Measured side-by-side on Apple M4 Pro · Native Rust · Zero WebViews
           </div>
         </div>
 
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(3, 1032px)",
-            gap: 56,
+            gridTemplateColumns: "repeat(3, 1040px)",
+            gap: 60,
           }}
         >
           {METRICS.map((m) => {
@@ -122,8 +116,8 @@ export const EndMetricsScene: React.FC = () => {
                   backdropFilter: "blur(48px)",
                   border: "2px solid rgba(255, 255, 255, 0.12)",
                   borderRadius: 36,
-                  padding: "48px 56px",
-                  height: 448,
+                  padding: "52px 58px",
+                  height: 464,
                   boxSizing: "border-box",
                   display: "flex",
                   flexDirection: "column",
@@ -165,7 +159,7 @@ export const EndMetricsScene: React.FC = () => {
 
                 <div
                   style={{
-                    fontSize: 116,
+                    fontSize: 120,
                     fontWeight: 700,
                     color: "#FFFFFF",
                     letterSpacing: "-0.03em",
@@ -190,46 +184,6 @@ export const EndMetricsScene: React.FC = () => {
               </div>
             );
           })}
-        </div>
-
-        <div
-          style={{
-            marginTop: 88,
-            textAlign: "center",
-            transform: `translateY(${interpolate(footerSpring, [0, 1], [24, 0])}px)`,
-            opacity: interpolate(footerSpring, [0, 1], [0, 1]),
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "center", gap: 32 }}>
-            <span
-              style={{
-                fontSize: 80,
-                fontWeight: 700,
-                color: "#FFFFFF",
-                letterSpacing: "-0.025em",
-              }}
-            >
-              Rust Slack
-            </span>
-            <span
-              style={{
-                fontSize: 46,
-                fontWeight: 400,
-                color: "rgba(226, 232, 240, 0.86)",
-              }}
-            >
-              · Native Rust · Zero WebViews
-            </span>
-          </div>
-          <div
-            style={{
-              marginTop: 16,
-              fontSize: 36,
-              color: "rgba(203, 213, 225, 0.72)",
-            }}
-          >
-            Live messaging &amp; voice huddles powered by Stream
-          </div>
         </div>
       </AbsoluteFill>
     </AbsoluteFill>

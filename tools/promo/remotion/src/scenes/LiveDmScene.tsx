@@ -32,7 +32,7 @@ export const LiveDmScene: React.FC = () => {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
-  const fadeOut = interpolate(frame, [430, 450], [1, 0], {
+  const fadeOut = interpolate(frame, [390, 408], [1, 0], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });

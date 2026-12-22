@@ -29,7 +29,7 @@ export const ColdStartScene: React.FC = () => {
     fps,
     config: { damping: 22, stiffness: 150, mass: 0.9 },
   });
-  const fadeOut = interpolate(frame, [460, 480], [1, 0], {
+  const fadeOut = interpolate(frame, [294, 312], [1, 0], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });

@@ -31,23 +31,23 @@ export const ShowcaseScene: React.FC = () => {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
-  const fadeOut = interpolate(frame, [250, 270], [1, 0], {
+  const fadeOut = interpolate(frame, [340, 360], [1, 0], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
 
-  const subtleScale = interpolate(frame, [0, 270], [0.99, 1.006], {
+  const subtleScale = interpolate(frame, [0, 360], [0.992, 1.004], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
 
-  // Exact 1800:1169 aspect at native 4K
-  const w = 2792;
-  const h = 1812;
+  // Exact 1350:890 (2700x1780 full Retina) window aspect ratio — zero clipped pixels, zero desktop clutter!
+  const w = 2700;
+  const h = 1780;
 
   return (
     <AbsoluteFill style={{ fontFamily: FONT_SANS, opacity: fadeIn * fadeOut }}>
-      <WallpaperBackdrop blurPx={28} dimOpacity={0.22} />
+      <WallpaperBackdrop blurPx={22} dimOpacity={0.20} />
 
       <AbsoluteFill
         style={{
@@ -62,17 +62,17 @@ export const ShowcaseScene: React.FC = () => {
           style={{
             width: w,
             height: h,
-            borderRadius: 28,
+            borderRadius: 26,
             overflow: "hidden",
-            backgroundColor: "#0d0f14",
-            border: "2px solid rgba(255, 255, 255, 0.15)",
-            boxShadow: "0 48px 112px rgba(0, 0, 0, 0.52)",
+            backgroundColor: "#131a38",
+            border: "2px solid rgba(255, 255, 255, 0.16)",
+            boxShadow: "0 48px 112px rgba(0, 0, 0, 0.56)",
             transform: `scale(${subtleScale}) translateY(${interpolate(enter, [0, 1], [24, 0])}px)`,
           }}
         >
           <OffthreadVideo
-            src={staticFile("rust_cold.mp4")}
-            startFrom={180} // 3.0s into clip — fully hydrated
+            src={staticFile("rust_tour.mp4")}
+            startFrom={0} // Real 120Hz smooth scroll up -> down + live Canvas pane!
             muted
             style={{
               width: "100%",

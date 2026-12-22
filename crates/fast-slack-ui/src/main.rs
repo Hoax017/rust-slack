@@ -24,6 +24,7 @@ struct CliArgs {
     bench_scroll: bool,
     bounds: Option<(f32, f32, f32, f32)>,
     demo_send: Option<(u64, String)>,
+    demo_tour: bool,
 }
 
 fn parse_args() -> CliArgs {
@@ -31,6 +32,7 @@ fn parse_args() -> CliArgs {
     let mut bench_scroll = false;
     let mut bounds: Option<(f32, f32, f32, f32)> = None;
     let mut demo_send: Option<(u64, String)> = None;
+    let mut demo_tour = false;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -62,6 +64,7 @@ fn parse_args() -> CliArgs {
                     demo_send = Some((ms, msg.to_string()));
                 }
             }
+            "--demo-tour" => demo_tour = true,
             _ => {}
         }
     }
@@ -70,6 +73,7 @@ fn parse_args() -> CliArgs {
         bench_scroll,
         bounds,
         demo_send,
+        demo_tour,
     }
 }
 
@@ -79,6 +83,7 @@ fn main() {
         bench_scroll,
         bounds: bounds_override,
         demo_send,
+        demo_tour,
     } = parse_args();
 
     tracing_subscriber::fmt()
@@ -110,7 +115,7 @@ fn main() {
                 ..Default::default()
             },
             move |window, cx| {
-                let app = cx.new(|cx| SlackApp::new(profile_clone, bench_scroll, demo_send_clone, cx));
+                let app = cx.new(|cx| SlackApp::new(profile_clone, bench_scroll, demo_send_clone, demo_tour, cx));
                 let fh = app.read(cx).focus_handle.clone();
                 window.focus(&fh);
                 app
