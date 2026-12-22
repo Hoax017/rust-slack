@@ -213,8 +213,8 @@ impl SlackApp {
             workspaces: WorkspaceInfo::defaults(),
             active_workspace_id: "stream-hq".into(),
             active_nav: NavTab::Home,
-            active_channel_id: "dm-alice-bob".into(),
-            nav_history: vec!["dm-alice-bob".into()],
+            active_channel_id: "dm-neevash-deven".into(),
+            nav_history: vec!["dm-neevash-deven".into()],
             nav_cursor: 0,
             workspace_menu_open: false,
             profile_menu_open: false,
@@ -254,12 +254,13 @@ impl SlackApp {
             BackendUpdate::SyncedState { users, channels } => {
                 self.users = users;
                 self.channels = channels;
-                // Keep active channel if present, otherwise pick dm-alice-bob or first channel
+                // Keep active channel if present, otherwise pick dm-neevash-deven, dm-alice-bob, or first channel
                 if !self.channels.iter().any(|c| c.id == self.active_channel_id)
                     && let Some(first) = self
                         .channels
                         .iter()
-                        .find(|c| c.id == "dm-alice-bob")
+                        .find(|c| c.id == "dm-neevash-deven")
+                        .or_else(|| self.channels.iter().find(|c| c.id == "dm-alice-bob"))
                         .or_else(|| self.channels.first())
                 {
                     self.active_channel_id = first.id.clone();

@@ -1,5 +1,7 @@
+use crate::assets::avatar_asset_for_user;
 use gpui::{
-    Div, ElementId, FontWeight, Hsla, SharedString, Stateful, Svg, div, prelude::*, px, rgb, svg,
+    Div, ElementId, FontWeight, Hsla, ObjectFit, SharedString, Stateful, Svg, div, img,
+    prelude::*, px, rgb, svg,
 };
 
 /// Monochrome embedded SVG icon helper.
@@ -26,6 +28,42 @@ pub fn avatar_badge(
         .font_weight(FontWeight::BOLD)
         .text_color(rgb(0xFFFFFF))
         .child(initials.into())
+}
+
+/// User avatar that renders a native GPU-accelerated photo when bundled,
+/// falling back cleanly to [`avatar_badge`] initials otherwise.
+/// Keeps outer container unclipped so presence dots can overlay the corner.
+pub fn user_avatar(
+    user_id: &str,
+    initials: impl Into<SharedString>,
+    color_hex: u32,
+    size_px: f32,
+    radius_px: f32,
+    font_px: f32,
+) -> Div {
+    if let Some(asset_path) = avatar_asset_for_user(user_id) {
+        div()
+            .size(px(size_px))
+            .rounded(px(radius_px))
+            .bg(rgb(color_hex))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .size_full()
+                    .rounded(px(radius_px))
+                    .overflow_hidden()
+                    .child(
+                        img(asset_path)
+                            .size_full()
+                            .rounded(px(radius_px))
+                            .object_fit(ObjectFit::Cover),
+                    ),
+            )
+    } else {
+        avatar_badge(initials, color_hex, size_px, radius_px, font_px)
+    }
 }
 
 /// Square rounded monochrome icon button with hover background.

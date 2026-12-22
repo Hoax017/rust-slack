@@ -1,5 +1,5 @@
 use crate::app::{NavTab, RightPane, SlackApp};
-use crate::components::{avatar_badge, icon_btn, mono_icon};
+use crate::components::{icon_btn, mono_icon, user_avatar};
 use fast_slack_core::{BackendCommand, ChannelKind, SlackChannel};
 use fast_slack_huddle::HuddleSnapshot;
 use gpui::{Context, FontWeight, SharedString, div, prelude::*, px, rgb, rgba};
@@ -445,6 +445,7 @@ impl SlackApp {
                             mono_icon("icons/lock.svg", 14.0, icon_color).into_any_element()
                         }
                         ChannelKind::Dm => {
+                            let uid = peer_profile.map(|u| u.id.as_str()).unwrap_or("");
                             let color = peer_profile.map(|u| u.avatar_color).unwrap_or(0x1264A3);
                             let initials = peer_profile
                                 .map(|u| u.initials.clone())
@@ -455,7 +456,7 @@ impl SlackApp {
                             } else {
                                 t.sidebar_bg
                             };
-                            avatar_badge(initials, color, 20.0, 4.0, 10.0)
+                            user_avatar(uid, initials, color, 20.0, 4.0, 10.0)
                                 .relative()
                                 .child(
                                     div()

@@ -1,11 +1,28 @@
 use gpui::{AssetSource, Result, SharedString};
 use std::borrow::Cow;
 
-/// Embedded monochrome Slack-style vector SVG icon pack (zero disk I/O, zero WebView).
+const AVATAR_NEEVASH: &[u8] = include_bytes!("../assets/avatars/neevash.jpg");
+const AVATAR_DEVEN: &[u8] = include_bytes!("../assets/avatars/deven.jpg");
+
+/// Embedded avatar asset path for users with bundled X profile photos.
+pub fn avatar_asset_for_user(user_id: &str) -> Option<&'static str> {
+    match user_id {
+        "neevash" => Some("avatars/neevash.jpg"),
+        "deven" | "d3xvn" => Some("avatars/deven.jpg"),
+        _ => None,
+    }
+}
+
+/// Embedded monochrome Slack-style vector SVG icon pack + user avatars (zero disk I/O, zero WebView).
 pub struct SlackAssets;
 
 impl AssetSource for SlackAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        match path {
+            "avatars/neevash.jpg" => return Ok(Some(Cow::Borrowed(AVATAR_NEEVASH))),
+            "avatars/deven.jpg" => return Ok(Some(Cow::Borrowed(AVATAR_DEVEN))),
+            _ => {}
+        }
         let svg: Option<&'static str> = match path {
             "icons/home.svg" => Some(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>"#),
             "icons/home-filled.svg" => Some(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.8 2.6 10.6a1 1 0 0 0 .64 1.77H5V20a1.5 1.5 0 0 0 1.5 1.5H10v-5.5h4v5.5h3.5A1.5 1.5 0 0 0 19 20v-7.63h1.76a1 1 0 0 0 .64-1.77L12 2.8Z"/></svg>"#),

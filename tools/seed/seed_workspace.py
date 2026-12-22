@@ -47,6 +47,36 @@ def verify_isolated_app() -> None:
 
 def seed_users() -> None:
     users = {
+        "neevash": {
+            "id": "neevash",
+            "name": "Neevash",
+            "role": "admin",
+            "image": "https://pbs.twimg.com/profile_images/2059495247479209984/J-TAP9G6_400x400.jpg",
+            "custom": {
+                "handle": "neevash",
+                "title": "Building @stream_agents",
+                "status_emoji": "🏎️",
+                "status_text": "Tuning 120fps Metal shaders",
+                "avatar_color": "#1E3A8A",
+                "initials": "NV",
+                "presence": "online",
+            },
+        },
+        "deven": {
+            "id": "deven",
+            "name": "Deven Joshi",
+            "role": "user",
+            "image": "https://pbs.twimg.com/profile_images/2130285399889084416/XRp9iW0__400x400.jpg",
+            "custom": {
+                "handle": "d3xvn",
+                "title": "Developer Relations Lead",
+                "status_emoji": "🚀",
+                "status_text": "Testing native Rust desktop",
+                "avatar_color": "#0F766E",
+                "initials": "DJ",
+                "presence": "online",
+            },
+        },
         "alice": {
             "id": "alice",
             "name": "Alice Chen",
@@ -176,6 +206,33 @@ def create_channel(
         ],
         payload,
     )
+    # Ensure all listed members are present even on pre-existing channels (idempotent)
+    run_cli(
+        [
+            "api",
+            "UpdateChannelPartial",
+            "--type",
+            "messaging",
+            "--id",
+            channel_id,
+            "--request",
+            "-",
+        ],
+        {"set": custom},
+    )
+    run_cli(
+        [
+            "api",
+            "UpdateChannel",
+            "--type",
+            "messaging",
+            "--id",
+            channel_id,
+            "--request",
+            "-",
+        ],
+        {"add_members": [{"user_id": m} for m in members]},
+    )
     print(f"[ok] Channel ready: {workspace}/{kind}/{channel_id} ({name})")
 
 
@@ -251,7 +308,7 @@ def cleanup_smoke_test_pings() -> None:
 
 
 def seed_channels_and_messages() -> None:
-    all_users = ["alice", "bob", "claire", "david", "elena", "marcus"]
+    all_users = ["neevash", "deven", "alice", "bob", "claire", "david", "elena", "marcus"]
 
     # --- Workspace 1: Stream HQ ---
     create_channel(
@@ -298,7 +355,7 @@ def seed_channels_and_messages() -> None:
         "design",
         "public",
         "stream-hq",
-        ["alice", "bob", "elena", "claire"],
+        ["neevash", "deven", "alice", "bob", "elena", "claire"],
         topic="Pixel-accurate Slack visual tokens, typography, and motion",
     )
     create_channel(
@@ -324,7 +381,7 @@ def seed_channels_and_messages() -> None:
         "exec-sync",
         "private",
         "stream-hq",
-        ["alice", "bob", "claire"],
+        ["neevash", "deven", "alice", "bob", "claire"],
         topic="Weekly leadership sync and roadmap priorities",
     )
     create_channel(
@@ -332,16 +389,16 @@ def seed_channels_and_messages() -> None:
         "project-nitro",
         "private",
         "stream-hq",
-        ["alice", "bob", "david", "marcus"],
+        ["neevash", "deven", "alice", "bob", "david", "marcus"],
         topic="Confidential fast_slack Rust rebuild war-room",
         starred=True,
         canvas={
             "title": "Project Nitro Launch Checklist",
             "blocks": [
                 {"kind": "heading", "text": "Benchmarks vs Slack.app"},
-                {"kind": "checkbox", "text": "Compare total physical footprint (incl. Slack Helper processes)", "checked": False},
+                {"kind": "checkbox", "text": "Compare total physical footprint (incl. Slack Helper processes)", "checked": True},
                 {"kind": "checkbox", "text": "Verify zero WebView processes in vmmap/ps", "checked": True},
-                {"kind": "checkbox", "text": "Record 120fps scroll frame-time p99", "checked": False},
+                {"kind": "checkbox", "text": "Record 120fps scroll frame-time p99", "checked": True},
             ],
         },
     )
@@ -350,11 +407,51 @@ def seed_channels_and_messages() -> None:
         "incident-ops",
         "private",
         "stream-hq",
-        ["alice", "david", "marcus"],
+        ["neevash", "deven", "alice", "david", "marcus"],
         topic="Latency alerts, WebSocket reconnect audits, and SFU telemetry",
     )
 
-    # Direct Messages (including primary live 2-client DM: alice <-> bob)
+    # Primary live 2-client DM: neevash <-> deven
+    create_channel(
+        "dm-neevash-deven",
+        "Deven Joshi",
+        "dm",
+        "stream-hq",
+        ["neevash", "deven"],
+        topic="",
+        canvas={
+            "title": "Neevash & Deven — Launch Notes",
+            "blocks": [
+                {"kind": "heading", "text": "Native Rust Rebuild"},
+                {"kind": "checkbox", "text": "Match Slack Midnight Indigo & Aubergine themes pixel-for-pixel", "checked": True},
+                {"kind": "checkbox", "text": "Cut memory footprint under 75 MB RSS (vs 1.17 GB on Slack)", "checked": True},
+                {"kind": "checkbox", "text": "Verify live two-client DM & voice Huddle calling", "checked": True},
+            ],
+        },
+    )
+    create_channel(
+        "dm-neevash-claire",
+        "Claire Okafor",
+        "dm",
+        "stream-hq",
+        ["neevash", "claire"],
+    )
+    create_channel(
+        "dm-neevash-marcus",
+        "Marcus Vance",
+        "dm",
+        "stream-hq",
+        ["neevash", "marcus"],
+    )
+    create_channel(
+        "dm-neevash-elena-david",
+        "Elena Rostova, David Park",
+        "dm",
+        "stream-hq",
+        ["neevash", "elena", "david"],
+    )
+
+    # Direct Messages (legacy alice <-> bob retained for compatibility)
     create_channel(
         "dm-alice-bob",
         "Bob Martinez",
@@ -399,7 +496,7 @@ def seed_channels_and_messages() -> None:
         "rust-core",
         "public",
         "rust-oss",
-        ["alice", "bob", "marcus"],
+        ["neevash", "deven", "alice", "bob", "marcus"],
         topic="Zero-cost abstractions, async tokio pipelines, and allocation profiling",
     )
     create_channel(
@@ -407,7 +504,7 @@ def seed_channels_and_messages() -> None:
         "gpui-lab",
         "public",
         "rust-oss",
-        ["alice", "bob", "marcus"],
+        ["neevash", "deven", "alice", "bob", "marcus"],
         topic="Direct Metal GPU rendering experiments at 120Hz",
     )
 
@@ -431,6 +528,19 @@ def seed_channels_and_messages() -> None:
         ("project-nitro", "seed-nit-1", "alice", "All micro-commits are landing cleanly on `main` with ADRs documenting every architectural choice.", None),
         ("project-nitro", "seed-nit-2", "marcus", "Verified zero WebView dependencies in `Cargo.lock` — 100% native Metal rendering.", None),
         ("incident-ops", "seed-inc-1", "david", "WebSocket keepalive `health.check` interval set to 25s with exponential backoff reconnect.", None),
+        # Primary live DM between Neevash and Deven — clean, authentic engineering thread
+        ("dm-neevash-deven", "seed-dm-nd-1", "deven", "Just pulled the release build on my Mac. Wait — did you check Activity Monitor yet??", None),
+        ("dm-neevash-deven", "seed-dm-nd-2", "deven", "It's sitting at **70 MB** RSS while Slack Helper processes alone were eating **1.17 GB** 👀", None),
+        ("dm-neevash-deven", "seed-dm-nd-3", "neevash", "Right?! Dropping Electron & WebViews and rendering straight to Metal via `gpui` cut memory by **16.6×** and idle CPU to `0.0%`.", None),
+        ("dm-neevash-deven", "seed-dm-nd-4", "neevash", "Also matched the Midnight Indigo tokens from #design — flush `Today` divider, monochrome SVG rail, Canvas split-pane, and live Huddle calling.", None),
+        ("dm-neevash-deven", "seed-dm-nd-5", "deven", "The spacing and 120fps scroll feel **unreal**. Even `Cmd+K` channel jumping is instant across #engineering and #project-nitro.", None),
+        ("dm-neevash-deven", "seed-dm-nd-5-r1", "neevash", "Zero JS runtime, single 20.8 MB native binary, 9 threads total.", "seed-dm-nd-5"),
+        ("dm-neevash-deven", "seed-dm-nd-5-r2", "deven", "Updating the Canvas checklist now — let's ship this demo 🚀", "seed-dm-nd-5"),
+        ("dm-neevash-deven", "seed-dm-nd-6", "deven", "Want to hop in a quick Huddle right after we record the side-by-side startup?", None),
+        ("dm-neevash-deven", "seed-dm-nd-7", "neevash", "Down @deven — click the headphones icon whenever you're ready 🎧", None),
+        ("dm-neevash-claire", "seed-dm-nc-1", "claire", "The before/after benchmark numbers look wild — 70.5 MB vs 1,172 MB!", None),
+        ("dm-neevash-marcus", "seed-dm-nm-1", "marcus", "Verified `otool -L` — zero WebKit or Electron frameworks linked.", None),
+        ("dm-neevash-elena-david", "seed-dm-ned-1", "elena", "Group DM check — Canvas live sync is working cleanly across both windows.", None),
         # Live DM between Alice (Client A) and Bob (Client B) — believable product/engineering thread
         ("dm-alice-bob", "seed-dm-ab-1", "bob", "Hey Alice! Ready to test real-time two-client DMs over Stream Chat?", None),
         ("dm-alice-bob", "seed-dm-ab-2", "alice", "Hey Bob! Live and connected — send a message from Client B and watch it land here in real time, or click the headphones icon to start a Huddle!", None),
@@ -477,6 +587,11 @@ def seed_channels_and_messages() -> None:
         ("seed-eng-1", "alice", "tada"),
         ("seed-eng-5", "bob", "fire"),
         ("seed-eng-5", "david", "100"),
+        ("seed-dm-nd-2", "neevash", "eyes"),
+        ("seed-dm-nd-3", "deven", "rocket"),
+        ("seed-dm-nd-3", "neevash", "fire"),
+        ("seed-dm-nd-4", "deven", "100"),
+        ("seed-dm-nd-7", "deven", "thumbsup"),
         ("seed-dm-ab-2", "bob", "thumbsup"),
         ("seed-dm-ab-4", "alice", "eyes"),
         ("seed-dm-ab-5", "bob", "rocket"),

@@ -1,5 +1,5 @@
 use crate::app::{RightPane, SlackApp};
-use crate::components::{avatar_badge, icon_btn, mono_icon};
+use crate::components::{icon_btn, mono_icon, user_avatar};
 use crate::markdown::render_markdown_body;
 use fast_slack_core::{ChannelKind, SlackChannel, SlackMessage, reaction_emoji};
 use gpui::{Context, FontWeight, SharedString, Window, div, prelude::*, px, rgb, rgba};
@@ -91,7 +91,7 @@ impl SlackApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let t = self.theme;
-        let member_avatars: Vec<(String, u32)> = ch
+        let member_avatars: Vec<(String, String, u32)> = ch
             .map(|c| {
                 c.member_ids
                     .iter()
@@ -99,9 +99,10 @@ impl SlackApp {
                     .map(|id| {
                         self.users
                             .get(id)
-                            .map(|u| (u.initials.clone(), u.avatar_color))
+                            .map(|u| (id.clone(), u.initials.clone(), u.avatar_color))
                             .unwrap_or_else(|| {
                                 (
+                                    id.clone(),
                                     id.chars().take(2).collect::<String>().to_uppercase(),
                                     0x1264A3,
                                 )
@@ -203,8 +204,8 @@ impl SlackApp {
                                 .cursor_pointer()
                                 .child(div().flex().items_center().children(
                                     member_avatars.into_iter().enumerate().map(
-                                        |(idx, (init, col))| {
-                                            avatar_badge(init, col, 22.0, 5.0, 9.0)
+                                        |(idx, (uid, init, col))| {
+                                            user_avatar(&uid, init, col, 22.0, 5.0, 9.0)
                                                 .when(idx > 0, |x| x.ml(px(-4.0)))
                                                 .border_1()
                                                 .border_color(t.canvas_bg)
@@ -454,7 +455,7 @@ impl SlackApp {
                                 .text_size(px(14.0))
                                 .text_color(t.text_secondary)
                                 .child(if c.topic.is_empty() {
-                                    "This is the very beginning of your direct message history — powered live by Stream Chat WSS."
+                                    "This is the very beginning of your direct message history."
                                         .to_string()
                                 } else {
                                     c.topic.clone()
@@ -616,7 +617,8 @@ impl SlackApp {
                     .child(short_time)
                     .into_any_element()
             } else {
-                avatar_badge(
+                user_avatar(
+                    &msg.user_id,
                     msg.author_initials.clone(),
                     msg.author_color,
                     36.0,
@@ -728,7 +730,8 @@ impl SlackApp {
                                         .flex()
                                         .items_center()
                                         .gap_2()
-                                        .child(avatar_badge(
+                                        .child(user_avatar(
+                                            &msg.user_id,
                                             msg.author_initials.clone(),
                                             msg.author_color,
                                             24.0,

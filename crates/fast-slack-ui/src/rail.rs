@@ -1,5 +1,5 @@
 use crate::app::{NavTab, RightPane, SlackApp};
-use crate::components::{avatar_badge, mono_icon};
+use crate::components::{avatar_badge, mono_icon, user_avatar};
 use gpui::{Context, FontWeight, SharedString, div, prelude::*, px, rgb, rgba};
 
 impl SlackApp {
@@ -161,7 +161,7 @@ impl SlackApp {
                             )),
                     )
                     .child(
-                        avatar_badge(me.initials.clone(), me.avatar_color, 36.0, 8.0, 13.0)
+                        user_avatar(&me.id, me.initials.clone(), me.avatar_color, 36.0, 8.0, 13.0)
                             .id("rail-user-avatar")
                             .relative()
                             .cursor_pointer()
@@ -416,7 +416,8 @@ impl SlackApp {
                             .flex()
                             .items_center()
                             .gap_2p5()
-                            .child(avatar_badge(
+                            .child(user_avatar(
+                                &me.id,
                                 me.initials.clone(),
                                 me.avatar_color,
                                 36.0,
@@ -454,6 +455,8 @@ impl SlackApp {
                     )
                     .children(
                         [
+                            ("neevash", "Neevash", "Building @stream_agents"),
+                            ("deven", "Deven Joshi", "Developer Relations Lead"),
                             ("alice", "Alice Chen", "Staff Systems Engineer"),
                             ("bob", "Bob Martinez", "Principal Designer"),
                         ]

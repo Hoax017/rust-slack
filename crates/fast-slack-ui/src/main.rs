@@ -19,10 +19,16 @@ use gpui::{
     size,
 };
 
-fn parse_args() -> (String, bool, Option<(f32, f32)>) {
-    let mut profile = "alice".to_string();
+struct CliArgs {
+    profile: String,
+    bench_scroll: bool,
+    bounds: Option<(f32, f32, f32, f32)>,
+}
+
+fn parse_args() -> CliArgs {
+    let mut profile = "neevash".to_string();
     let mut bench_scroll = false;
-    let mut offset: Option<(f32, f32)> = None;
+    let mut bounds: Option<(f32, f32, f32, f32)> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -33,16 +39,35 @@ fn parse_args() -> (String, bool, Option<(f32, f32)>) {
                 }
             }
             "--bench-scroll" => bench_scroll = true,
-            "--left" => offset = Some((40.0, 60.0)),
-            "--right" => offset = Some((740.0, 60.0)),
+            "--left" => bounds = Some((24.0, 56.0, 710.0, 840.0)),
+            "--right" => bounds = Some((746.0, 56.0, 710.0, 840.0)),
+            "--bounds" => {
+                if let Some(raw) = args.next() {
+                    let parts: Vec<f32> = raw
+                        .split(',')
+                        .filter_map(|s| s.trim().parse::<f32>().ok())
+                        .collect();
+                    if parts.len() == 4 {
+                        bounds = Some((parts[0], parts[1], parts[2], parts[3]));
+                    }
+                }
+            }
             _ => {}
         }
     }
-    (profile, bench_scroll, offset)
+    CliArgs {
+        profile,
+        bench_scroll,
+        bounds,
+    }
 }
 
 fn main() {
-    let (profile, bench_scroll, pos_override) = parse_args();
+    let CliArgs {
+        profile,
+        bench_scroll,
+        bounds: bounds_override,
+    } = parse_args();
 
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -54,14 +79,9 @@ fn main() {
     let title = format!("Slack — Stream HQ ({profile})");
 
     Application::new().with_assets(SlackAssets).run(move |cx: &mut App| {
-        let win_size = if pos_override.is_some() {
-            size(px(700.0), px(840.0))
-        } else {
-            size(px(1380.0), px(880.0))
-        };
-        let bounds = match pos_override {
-            Some((x, y)) => Bounds::new(point(px(x), px(y)), win_size),
-            None => Bounds::centered(None, win_size, cx),
+        let bounds = match bounds_override {
+            Some((x, y, w, h)) => Bounds::new(point(px(x), px(y)), size(px(w), px(h))),
+            None => Bounds::centered(None, size(px(1380.0), px(880.0)), cx),
         };
 
         let profile_clone = profile.clone();

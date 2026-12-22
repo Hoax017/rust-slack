@@ -1,5 +1,5 @@
 use crate::app::{RightPane, SlackApp};
-use crate::components::{avatar_badge, icon_btn, mono_icon};
+use crate::components::{icon_btn, mono_icon, user_avatar};
 use fast_slack_core::{BackendCommand, ChannelKind};
 use gpui::{Context, FontWeight, div, prelude::*, px, rgb, rgba};
 
@@ -486,7 +486,8 @@ impl SlackApp {
                                     .items_center()
                                     .gap_2()
                                     .child(
-                                        avatar_badge(
+                                        user_avatar(
+                                            &prof.id,
                                             prof.initials.clone(),
                                             prof.avatar_color,
                                             56.0,
