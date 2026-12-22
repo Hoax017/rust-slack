@@ -8,11 +8,11 @@ Living engineering log kept in sync with micro-commits so the project can be res
   - [x] Initialize local git repo (`main`) with secret-safe `.gitignore`
   - [x] Provision dedicated Stream dev app `fast-slack-rust-dev` (`1740614`) under **Stream Dev Team** (`5380`, US East), strictly isolated via `.stream/` (gitignored)
   - [x] Build & run idempotent sample data seeder (`tools/seed/seed_workspace.py`) — 6 users, 2 workspaces, 14 channels/groups/DMs, 25 messages, threads, reactions, and Canvas docs
-- **Phase 1 — Native Rust Spikes & ADRs**: In progress
+- **Phase 1 — Native Rust Spikes & ADRs**: Done
   - [x] Spike 1A: Evaluated `rust-ui.com` (`rust-ui/ui`) vs. GPUI `0.3.0` → [ADR-0001](adr/0001-ui-framework.md) (GPUI selected; `rust-ui` requires `web-sys`/`js-sys`/WebView)
   - [x] Spike 1B: Stream Chat REST + `/api/v2/connect` WebSocket client (`crates/stream-chat-rs`) → [ADR-0002](adr/0002-stream-chat-protocol.md); live two-client DM roundtrip verified (`alice` ↔ `bob`, 14 channels watched)
-  - [ ] Spike 1C: `GetStream/stream-video-rust` (`getstream 0.2.1`) + `cpal` CoreAudio Huddle spike → [ADR-0003](adr/0003-stream-video-huddles.md)
-- **Phase 2 — `stream-chat-rs` & `fast-slack-core`**: Pending
+  - [x] Spike 1C: `GetStream/stream-video-rust` (`getstream 0.2.1`) + `cpal` CoreAudio Huddle crate (`crates/fast-slack-huddle`) → [ADR-0003](adr/0003-stream-video-huddles.md); live 2-participant SFU audio join/subscribe/leave verified
+- **Phase 2 — `stream-chat-rs` & `fast-slack-core`**: In progress
 - **Phase 3 — Faithful Native Rust Slack UI**: Pending
 - **Phase 4 — Live Huddles / Calling**: Pending
 - **Phase 5 — Two-Client Verification & Head-to-Head Benchmark vs. Slack.app**: Pending
