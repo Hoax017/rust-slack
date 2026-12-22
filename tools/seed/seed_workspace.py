@@ -223,6 +223,33 @@ def add_reaction_safe(msg_id: str, user_id: str, reaction_type: str) -> None:
         pass
 
 
+def cleanup_smoke_test_pings() -> None:
+    """Remove automated `Live Rust WS smoke test ping` messages from dm-alice-bob."""
+    resp = run_cli(
+        [
+            "api",
+            "GetOrCreateChannel",
+            "--type",
+            "messaging",
+            "--id",
+            "dm-alice-bob",
+            "--request",
+            json.dumps({"state": True, "messages": {"limit": 50}}),
+        ]
+    )
+    if not isinstance(resp, dict):
+        return
+    removed = 0
+    for msg in resp.get("messages", []):
+        text = msg.get("text", "")
+        mid = msg.get("id")
+        if mid and text.startswith("Live Rust WS smoke test ping"):
+            run_cli(["api", "DeleteMessage", "--id", mid, "--request", '{"hard":true}'])
+            removed += 1
+    if removed:
+        print(f"[ok] Cleaned {removed} smoke-test ping messages from dm-alice-bob")
+
+
 def seed_channels_and_messages() -> None:
     all_users = ["alice", "bob", "claire", "david", "elena", "marcus"]
 
@@ -404,12 +431,31 @@ def seed_channels_and_messages() -> None:
         ("project-nitro", "seed-nit-1", "alice", "All micro-commits are landing cleanly on `main` with ADRs documenting every architectural choice.", None),
         ("project-nitro", "seed-nit-2", "marcus", "Verified zero WebView dependencies in `Cargo.lock` — 100% native Metal rendering.", None),
         ("incident-ops", "seed-inc-1", "david", "WebSocket keepalive `health.check` interval set to 25s with exponential backoff reconnect.", None),
-        # Live DM between Alice (Client A) and Bob (Client B)
+        # Live DM between Alice (Client A) and Bob (Client B) — believable product/engineering thread
         ("dm-alice-bob", "seed-dm-ab-1", "bob", "Hey Alice! Ready to test real-time two-client DMs over Stream Chat?", None),
         ("dm-alice-bob", "seed-dm-ab-2", "alice", "Hey Bob! Live and connected — send a message from Client B and watch it land here in real time, or click the headphones icon to start a Huddle!", None),
+        ("dm-alice-bob", "seed-dm-ab-3", "bob", "Just pulled your latest branch and ran the release build on my M4 Pro. Did you check Activity Monitor yet??", None),
+        ("dm-alice-bob", "seed-dm-ab-4", "bob", "It's sitting at **58 MB** physical footprint while Slack Helper processes alone were eating **1.17 GB** 👀", None),
+        ("dm-alice-bob", "seed-dm-ab-5", "alice", "Right?! Dropping `WKWebView` and going straight to `gpui` Metal + our own `stream-chat-rs` client cut memory by **16.6×** and idle CPU down to `0.0%`.", None),
+        ("dm-alice-bob", "seed-dm-ab-6", "alice", "Also pushed the updated Midnight Indigo tokens from #design — check out the flush `Today` divider, monochrome SVG rail, and the split Send button.", None),
+        ("dm-alice-bob", "seed-dm-ab-7", "bob", "The typography & spacing in the sidebar feel *identical* to desktop Slack now. Hover toolbar on compact rows is super clean too.", None),
+        ("dm-alice-bob", "seed-dm-ab-7-r1", "alice", "Wait till you try `Cmd+K` — switches across #engineering, #design, and Rust OSS in under a single 120Hz frame.", "seed-dm-ab-7"),
+        ("dm-alice-bob", "seed-dm-ab-7-r2", "bob", "Just tried it — zero flicker. Updating the Canvas checklist on the right pane now!", "seed-dm-ab-7"),
+        ("dm-alice-bob", "seed-dm-ab-8", "bob", "Want to hop in a quick Huddle in 5 mins to sanity-check the `getstream` SFU Opus audio before we record the demo?", None),
+        ("dm-alice-bob", "seed-dm-ab-9", "alice", "Sounds great @bob — I'll finish reviewing #project-nitro and click the headphones icon as soon as I'm ready 🎧", None),
+        # Enrich #engineering and #general with believable conversation depth
+        ("general", "seed-gen-5", "david", "Quick heads-up: `us-east` Stream SFU edge is seeing sub-15ms jitter on Huddles this afternoon.", None),
+        ("general", "seed-gen-6", "marcus", "Just merged the zero-alloc audio ringbuf refactor into `fast-slack-huddle` — `cargo clippy --workspace --all-targets -- -D warnings` is completely green 🦀", None),
+        ("general", "seed-gen-7", "elena", "Huge week team! Drop any final demo feedback in #project-nitro before 5pm.", None),
+        ("engineering", "seed-eng-4", "alice", "Good catch in the swarm audit: `RecvError::Lagged` on the broadcast channel now recovers cleanly instead of exiting the WS forwarder, and reconnects automatically re-watch all 14 channels.", None),
+        ("engineering", "seed-eng-5", "marcus", "Nice — verified `otool -L target/release/fast_slack` only links 20 native macOS frameworks (`Metal`, `CoreText`, `CoreAudio`, `AppKit`) and **0** WebKit/Electron libs.", None),
+        ("design", "seed-des-3", "bob", "Switched the default theme to **Midnight Indigo** (`#131E4F` / `#131A38` / `#3950A7`) and kept **Aubergine Dark** & **Light** one click away on the bottom-left moon button.", None),
+        ("project-nitro", "seed-nit-3", "claire", "Board loved the head-to-head benchmark numbers. Let's capture a fresh two-client demo recording showing live DM delivery + instant startup!", None),
         ("dm-alice-claire", "seed-dm-ac-1", "claire", "Let me know once the Slack.app vs `fast_slack` benchmark table is ready to review.", None),
+        ("dm-alice-claire", "seed-dm-ac-2", "alice", "Just posted the full report in `docs/benchmarks/slack_vs_fast_slack.md` — 70.5 MB RSS vs 1,172.4 MB on Slack.app!", None),
         ("dm-alice-david", "seed-dm-ad-1", "david", "SFU edge region is set to `us-east` — ping me if you want to stress-test Huddles.", None),
         ("dm-alice-elena-marcus", "seed-dm-aem-1", "elena", "Group DM check! Can everyone see the Canvas panel on the right?", None),
+        ("dm-alice-elena-marcus", "seed-dm-aem-2", "marcus", "Yep! Toggling checkboxes updates live via `channel.updated` in under a second.", None),
         # Workspace 2: Rust OSS
         ("rust-core", "seed-rc-1", "marcus", "Welcome to the **Rust OSS** workspace! Switch back to **Stream HQ** anytime from the top-left workspace switcher.", None),
         ("gpui-lab", "seed-gl-1", "alice", "On-demand Metal frame rendering keeps idle CPU at ~0.0% while hitting a flat 8.3ms frame budget during rapid scroll.", None),
@@ -426,8 +472,17 @@ def seed_channels_and_messages() -> None:
         ("seed-gen-1", "marcus", "fire"),
         ("seed-gen-2", "claire", "eyes"),
         ("seed-gen-2", "david", "100"),
+        ("seed-gen-6", "alice", "crab"),
+        ("seed-gen-6", "bob", "tada"),
         ("seed-eng-1", "alice", "tada"),
+        ("seed-eng-5", "bob", "fire"),
+        ("seed-eng-5", "david", "100"),
         ("seed-dm-ab-2", "bob", "thumbsup"),
+        ("seed-dm-ab-4", "alice", "eyes"),
+        ("seed-dm-ab-5", "bob", "rocket"),
+        ("seed-dm-ab-5", "alice", "fire"),
+        ("seed-dm-ab-6", "bob", "100"),
+        ("seed-dm-ab-9", "bob", "thumbsup"),
     ]
     for mid, uid, rtype in reactions:
         add_reaction_safe(mid, uid, rtype)
@@ -436,6 +491,7 @@ def seed_channels_and_messages() -> None:
 
 if __name__ == "__main__":
     verify_isolated_app()
+    cleanup_smoke_test_pings()
     seed_users()
     seed_channels_and_messages()
     print("[done] Workspace seeding complete!")
