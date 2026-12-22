@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-21
-- **Decision:** Adopt **GPUI (`gpui 0.3.0` + `gpui_platform 0.3.0`)** — Zed's direct macOS Metal GPU-accelerated pure-Rust UI framework — instead of `rust-ui.com`.
+- **Decision:** Adopt **GPUI (`gpui 0.2.2` with `runtime_shaders`)** — Zed's direct macOS Metal GPU-accelerated pure-Rust UI framework — instead of `rust-ui.com`. *(Note: `gpui 0.3.0`'s proc-macro uses unstable `str::trim_prefix` on `rustc 1.99.1`, whereas `gpui 0.2.2` with `runtime_shaders` compiles cleanly on `rustc 1.99.1` with zero external Metal CLI toolchain dependency.)*
 
 ## Context & Hard Requirements
 
