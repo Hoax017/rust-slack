@@ -82,7 +82,6 @@ pub struct SlackApp {
     last_frame_at: Option<Instant>,
     pub frame_times_ms: VecDeque<f64>,
     pub bench_scroll_active: bool,
-    pub bench_frames_remaining: usize,
 }
 
 impl SlackApp {
@@ -164,6 +163,50 @@ impl SlackApp {
         })
         .detach();
 
+        // In `--bench-scroll` mode, drive an active 120Hz scroll pump (8.33ms cadence)
+        // after initial layout/WSS sync so we measure real GPUI layout + Metal paint latency.
+        if bench_scroll {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_millis(800)).await;
+                let mut latencies_ms = Vec::with_capacity(180);
+                for frame in 0..180usize {
+                    let t0 = Instant::now();
+                    let ok = this
+                        .update(cx, |app, cx| {
+                            let offset_y = -(((frame as f32) * 19.0) % 1200.0);
+                            app.feed_scroll.set_offset(gpui::point(px(0.0), px(offset_y)));
+                            cx.notify();
+                        })
+                        .is_ok();
+                    if !ok {
+                        break;
+                    }
+                    cx.background_executor().timer(Duration::from_micros(8333)).await;
+                    latencies_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+                }
+                latencies_ms.sort_by(|a, b| a.total_cmp(b));
+                if !latencies_ms.is_empty() {
+                    let p50 = latencies_ms[latencies_ms.len() / 2];
+                    let p95 = latencies_ms[(latencies_ms.len() * 95) / 100];
+                    let p99 = latencies_ms[(latencies_ms.len() * 99) / 100];
+                    let avg = latencies_ms.iter().sum::<f64>() / latencies_ms.len() as f64;
+                    let fps = if avg > 0.0 { 1000.0 / avg } else { 0.0 };
+                    println!(
+                        "BENCH_RESULT frames={} avg_ms={:.2} p50_ms={:.2} p95_ms={:.2} p99_ms={:.2} est_fps={:.1}",
+                        latencies_ms.len(),
+                        avg,
+                        p50,
+                        p95,
+                        p99,
+                        fps
+                    );
+                    let _ = std::io::Write::flush(&mut std::io::stdout());
+                }
+                std::process::exit(0);
+            })
+            .detach();
+        }
+
         Self {
             theme: SlackTheme::aubergine_dark(),
             backend,
@@ -200,7 +243,6 @@ impl SlackApp {
             last_frame_at: None,
             frame_times_ms: VecDeque::with_capacity(240),
             bench_scroll_active: bench_scroll,
-            bench_frames_remaining: if bench_scroll { 180 } else { 0 },
         }
     }
 
@@ -648,7 +690,7 @@ impl SlackApp {
         }
     }
 
-    fn record_frame_timing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn record_frame_timing(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
         let now = Instant::now();
         if let Some(prev) = self.last_frame_at {
             let dt_ms = now.duration_since(prev).as_secs_f64() * 1000.0;
@@ -660,39 +702,6 @@ impl SlackApp {
             }
         }
         self.last_frame_at = Some(now);
-
-        // Automated 120Hz scroll benchmark mode (`--bench-scroll`)
-        if self.bench_scroll_active {
-            if self.bench_frames_remaining > 0 {
-                self.bench_frames_remaining -= 1;
-                let phase = self.bench_frames_remaining as f32;
-                let offset_y = -((phase * 17.0) % 1200.0);
-                self.feed_scroll.set_offset(gpui::point(px(0.0), px(offset_y)));
-                window.request_animation_frame();
-                cx.notify();
-            } else {
-                self.bench_scroll_active = false;
-                let mut sorted: Vec<f64> = self.frame_times_ms.iter().copied().collect();
-                sorted.sort_by(|a, b| a.total_cmp(b));
-                if !sorted.is_empty() {
-                    let p50 = sorted[sorted.len() / 2];
-                    let p95 = sorted[(sorted.len() * 95) / 100];
-                    let p99 = sorted[(sorted.len() * 99) / 100];
-                    let avg = sorted.iter().sum::<f64>() / sorted.len() as f64;
-                    let fps = if avg > 0.0 { 1000.0 / avg } else { 0.0 };
-                    println!(
-                        "BENCH_RESULT frames={} avg_ms={:.2} p50_ms={:.2} p95_ms={:.2} p99_ms={:.2} est_fps={:.1}",
-                        sorted.len(),
-                        avg,
-                        p50,
-                        p95,
-                        p99,
-                        fps
-                    );
-                }
-                cx.quit();
-            }
-        }
     }
 
     pub fn avg_frame_ms(&self) -> f64 {

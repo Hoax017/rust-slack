@@ -108,6 +108,7 @@ impl BackendHandle {
 /// Spawn a dedicated multi-threaded Tokio runtime running the Stream Chat WS/REST
 /// client and Stream Video SFU Huddle manager, keeping the GPUI main thread 100% non-blocking.
 pub fn spawn_backend(initial_user_id: String) -> BackendHandle {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<BackendCommand>();
     let (update_tx, update_rx) = async_channel::unbounded::<BackendUpdate>();
 
