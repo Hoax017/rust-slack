@@ -2,7 +2,7 @@ use crate::app::{RightPane, SlackApp};
 use crate::components::{icon_btn, mono_icon, user_avatar};
 use crate::markdown::render_markdown_body;
 use fast_slack_core::{ChannelKind, SlackChannel, SlackMessage, reaction_emoji};
-use gpui::{Context, FontWeight, SharedString, Window, div, prelude::*, px, rgb, rgba};
+use gpui::{Context, FontWeight, ObjectFit, SharedString, Window, div, img, prelude::*, px, rgb, rgba};
 
 impl SlackApp {
     pub fn render_message_stage(
@@ -658,7 +658,97 @@ impl SlackApp {
                                 ),
                         )
                     })
-                    .child(render_markdown_body(&msg.text, t))
+                    .child({
+                        if let Some(meta) = msg.text.strip_prefix("[huddle]") {
+                            let details = meta.trim().to_string();
+                            div()
+                                .mt_1()
+                                .max_w(px(380.0))
+                                .px_3()
+                                .py_2p5()
+                                .rounded(px(10.0))
+                                .bg(t.surface_bg)
+                                .border_1()
+                                .border_color(t.border)
+                                .flex()
+                                .items_center()
+                                .gap_2p5()
+                                .child(
+                                    div()
+                                        .size(px(34.0))
+                                        .flex_none()
+                                        .rounded(px(8.0))
+                                        .bg(rgba(0x2BAC7624))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(mono_icon(
+                                            "icons/headphones.svg",
+                                            17.0,
+                                            t.presence_green,
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_0p5()
+                                        .child(
+                                            div()
+                                                .text_size(px(14.0))
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_color(t.text_primary)
+                                                .child("A huddle happened"),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(12.0))
+                                                .text_color(t.text_muted)
+                                                .child(details),
+                                        ),
+                                )
+                                .into_any_element()
+                        } else if msg.text.contains("[image:bench_trace.png]") {
+                            let clean_text = msg
+                                .text
+                                .replace("[image:bench_trace.png]", "")
+                                .trim()
+                                .to_string();
+                            div()
+                                .w_full()
+                                .flex()
+                                .flex_col()
+                                .gap_1p5()
+                                .when(!clean_text.is_empty(), |d| {
+                                    d.child(render_markdown_body(&clean_text, t))
+                                })
+                                .child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .text_color(t.text_muted)
+                                        .child("m4_pro_memory_trace.png  (44 KB) ▾"),
+                                )
+                                .child(
+                                    div()
+                                        .w(px(360.0))
+                                        .h(px(199.0))
+                                        .rounded(px(8.0))
+                                        .overflow_hidden()
+                                        .border_1()
+                                        .border_color(t.border)
+                                        .bg(rgb(0x161922))
+                                        .child(
+                                            img("attachments/bench_trace.png")
+                                                .size_full()
+                                                .rounded(px(8.0))
+                                                .object_fit(ObjectFit::Contain),
+                                        ),
+                                )
+                                .into_any_element()
+                        } else {
+                            render_markdown_body(&msg.text, t).into_any_element()
+                        }
+                    })
                     .when(!msg.reactions.is_empty(), |d| {
                         d.child(
                             div()

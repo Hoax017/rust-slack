@@ -3,6 +3,7 @@ use std::borrow::Cow;
 
 const AVATAR_NEEVASH: &[u8] = include_bytes!("../assets/avatars/neevash.jpg");
 const AVATAR_DEVEN: &[u8] = include_bytes!("../assets/avatars/deven.jpg");
+const ATTACH_BENCH_TRACE: &[u8] = include_bytes!("../assets/attachments/bench_trace.png");
 
 /// Embedded avatar asset path for users with bundled X profile photos.
 pub fn avatar_asset_for_user(user_id: &str) -> Option<&'static str> {
@@ -21,6 +22,7 @@ impl AssetSource for SlackAssets {
         match path {
             "avatars/neevash.jpg" => return Ok(Some(Cow::Borrowed(AVATAR_NEEVASH))),
             "avatars/deven.jpg" => return Ok(Some(Cow::Borrowed(AVATAR_DEVEN))),
+            "attachments/bench_trace.png" => return Ok(Some(Cow::Borrowed(ATTACH_BENCH_TRACE))),
             _ => {}
         }
         let svg: Option<&'static str> = match path {

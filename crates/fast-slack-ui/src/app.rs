@@ -88,6 +88,7 @@ impl SlackApp {
     pub fn new(
         initial_user_id: String,
         bench_scroll: bool,
+        demo_send: Option<(u64, String)>,
         cx: &mut Context<Self>,
     ) -> Self {
         let backend = spawn_backend(initial_user_id.clone());
@@ -158,6 +159,43 @@ impl SlackApp {
             }
         })
         .detach();
+
+        // Optional `--demo-send <delay_ms>:<text>`: types smoothly into the real GPUI composer
+        // character-by-character (lighting up the Send button and triggering real typing events)
+        // before sending live over Stream Chat WSS.
+        if let Some((delay_ms, text)) = demo_send {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(delay_ms))
+                    .await;
+                for ch in text.chars() {
+                    let s = ch.to_string();
+                    let ok = this
+                        .update(cx, |app, cx| {
+                            app.composer_input.update(cx, |inp, cx| inp.insert_str(&s, cx));
+                            cx.notify();
+                        })
+                        .is_ok();
+                    if !ok {
+                        return;
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(36))
+                        .await;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(260))
+                    .await;
+                let _ = this.update(cx, |app, cx| {
+                    let msg = app.composer_input.read(cx).value().trim().to_string();
+                    if !msg.is_empty() {
+                        app.composer_input.update(cx, |inp, cx| inp.clear(cx));
+                        app.send_channel_message(msg, cx);
+                    }
+                });
+            })
+            .detach();
+        }
 
         // In `--bench-scroll` mode, drive a 120Hz scroll pump after initial layout/WSS sync
         // and report actual GPUI Render::render frame-to-frame deltas from `frame_times_ms`.

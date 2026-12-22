@@ -23,12 +23,14 @@ struct CliArgs {
     profile: String,
     bench_scroll: bool,
     bounds: Option<(f32, f32, f32, f32)>,
+    demo_send: Option<(u64, String)>,
 }
 
 fn parse_args() -> CliArgs {
     let mut profile = "neevash".to_string();
     let mut bench_scroll = false;
     let mut bounds: Option<(f32, f32, f32, f32)> = None;
+    let mut demo_send: Option<(u64, String)> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -52,6 +54,14 @@ fn parse_args() -> CliArgs {
                     }
                 }
             }
+            "--demo-send" => {
+                if let Some(raw) = args.next()
+                    && let Some((ms_str, msg)) = raw.split_once(':')
+                    && let Ok(ms) = ms_str.trim().parse::<u64>()
+                {
+                    demo_send = Some((ms, msg.to_string()));
+                }
+            }
             _ => {}
         }
     }
@@ -59,6 +69,7 @@ fn parse_args() -> CliArgs {
         profile,
         bench_scroll,
         bounds,
+        demo_send,
     }
 }
 
@@ -67,6 +78,7 @@ fn main() {
         profile,
         bench_scroll,
         bounds: bounds_override,
+        demo_send,
     } = parse_args();
 
     tracing_subscriber::fmt()
@@ -76,7 +88,7 @@ fn main() {
         )
         .init();
 
-    let title = format!("Slack — Stream HQ ({profile})");
+    let title = format!("Rust Slack — Stream HQ ({profile})");
 
     Application::new().with_assets(SlackAssets).run(move |cx: &mut App| {
         let bounds = match bounds_override {
@@ -85,6 +97,7 @@ fn main() {
         };
 
         let profile_clone = profile.clone();
+        let demo_send_clone = demo_send.clone();
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -97,7 +110,7 @@ fn main() {
                 ..Default::default()
             },
             move |window, cx| {
-                let app = cx.new(|cx| SlackApp::new(profile_clone, bench_scroll, cx));
+                let app = cx.new(|cx| SlackApp::new(profile_clone, bench_scroll, demo_send_clone, cx));
                 let fh = app.read(cx).focus_handle.clone();
                 window.focus(&fh);
                 app

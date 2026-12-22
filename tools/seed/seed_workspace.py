@@ -538,6 +538,8 @@ def seed_channels_and_messages() -> None:
         ("dm-neevash-deven", "seed-dm-nd-5-r2", "deven", "Updating the Canvas checklist now — let's ship this demo 🚀", "seed-dm-nd-5"),
         ("dm-neevash-deven", "seed-dm-nd-6", "deven", "Want to hop in a quick Huddle right after we record the side-by-side startup?", None),
         ("dm-neevash-deven", "seed-dm-nd-7", "neevash", "Down @deven — click the headphones icon whenever you're ready 🎧", None),
+        ("dm-neevash-deven", "seed-dm-nd-8", "neevash", "[huddle] Neevash and Deven Joshi · 4m 12s", None),
+        ("dm-neevash-deven", "seed-dm-nd-9", "deven", "Audio was super crisp. Here's the Activity Monitor snapshot from my M4 Pro:\n[image:bench_trace.png]", None),
         ("dm-neevash-claire", "seed-dm-nc-1", "claire", "The before/after benchmark numbers look wild — 70.5 MB vs 1,172 MB!", None),
         ("dm-neevash-marcus", "seed-dm-nm-1", "marcus", "Verified `otool -L` — zero WebKit or Electron frameworks linked.", None),
         ("dm-neevash-elena-david", "seed-dm-ned-1", "elena", "Group DM check — Canvas live sync is working cleanly across both windows.", None),
