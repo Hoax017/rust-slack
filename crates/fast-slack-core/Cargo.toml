@@ -1,0 +1,15 @@
+[package]
+name = "fast-slack-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-channel.workspace = true
+chrono.workspace = true
+fast-slack-huddle = { path = "../fast-slack-huddle" }
+serde.workspace = true
+serde_json.workspace = true
+stream-chat-rs = { path = "../stream-chat-rs" }
+tokio.workspace = true
+tracing.workspace = true

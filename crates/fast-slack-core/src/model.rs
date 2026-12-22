@@ -1,0 +1,447 @@
+use chrono::{DateTime, Local, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
+use stream_chat_rs::{ChannelResponse, Message, User};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceInfo {
+    pub id: String,
+    pub name: String,
+    pub short_name: String,
+    pub domain: String,
+    pub accent_hex: u32,
+}
+
+impl WorkspaceInfo {
+    pub fn defaults() -> Vec<Self> {
+        vec![
+            Self {
+                id: "stream-hq".into(),
+                name: "Stream HQ".into(),
+                short_name: "SH".into(),
+                domain: "stream-hq.slack.com".into(),
+                accent_hex: 0x4A154B,
+            },
+            Self {
+                id: "rust-oss".into(),
+                name: "Rust OSS".into(),
+                short_name: "RO".into(),
+                domain: "rust-oss.slack.com".into(),
+                accent_hex: 0xB84A24,
+            },
+        ]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelKind {
+    Public,
+    Private,
+    Dm,
+}
+
+impl ChannelKind {
+    pub fn from_custom(s: Option<&str>, channel_id: &str) -> Self {
+        match s {
+            Some("private") => Self::Private,
+            Some("dm") => Self::Dm,
+            Some("public") => Self::Public,
+            _ if channel_id.starts_with("dm-") => Self::Dm,
+            _ => Self::Public,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CanvasBlock {
+    pub kind: String, // "heading" | "paragraph" | "checkbox" | "code"
+    pub text: String,
+    #[serde(default)]
+    pub checked: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CanvasDoc {
+    pub title: String,
+    #[serde(default)]
+    pub blocks: Vec<CanvasBlock>,
+}
+
+impl CanvasDoc {
+    pub fn default_for(channel_name: &str) -> Self {
+        Self {
+            title: format!("#{channel_name} Canvas"),
+            blocks: vec![
+                CanvasBlock {
+                    kind: "heading".into(),
+                    text: "Channel Notes".into(),
+                    checked: false,
+                },
+                CanvasBlock {
+                    kind: "paragraph".into(),
+                    text: "Live collaborative Canvas synced via Stream Chat channel custom data."
+                        .into(),
+                    checked: false,
+                },
+                CanvasBlock {
+                    kind: "checkbox".into(),
+                    text: "Add action items for this channel".into(),
+                    checked: false,
+                },
+            ],
+        }
+    }
+
+    pub fn from_json(val: &Value) -> Option<Self> {
+        serde_json::from_value(val.clone()).ok()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct UserProfile {
+    pub id: String,
+    pub name: String,
+    pub handle: String,
+    pub title: String,
+    pub status_emoji: String,
+    pub status_text: String,
+    pub avatar_color: u32,
+    pub initials: String,
+    pub online: bool,
+}
+
+impl UserProfile {
+    pub fn from_stream(user: &User) -> Self {
+        let name = user.display_name().to_string();
+        let initials = user
+            .custom_str("initials")
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| compute_initials(&name));
+        let avatar_color = user
+            .custom_str("avatar_color")
+            .and_then(parse_hex_color)
+            .unwrap_or_else(|| stable_avatar_color(&user.id));
+        let online = user.online || user.custom_str("presence") == Some("online");
+
+        Self {
+            id: user.id.clone(),
+            name,
+            handle: user
+                .custom_str("handle")
+                .unwrap_or(&user.id)
+                .to_string(),
+            title: user
+                .custom_str("title")
+                .unwrap_or("Team Member")
+                .to_string(),
+            status_emoji: user.custom_str("status_emoji").unwrap_or("").to_string(),
+            status_text: user.custom_str("status_text").unwrap_or("").to_string(),
+            avatar_color,
+            initials,
+            online,
+        }
+    }
+
+    pub fn fallback(id: &str) -> Self {
+        Self {
+            id: id.to_string(),
+            name: id.to_string(),
+            handle: id.to_string(),
+            title: "Team Member".into(),
+            status_emoji: String::new(),
+            status_text: String::new(),
+            avatar_color: stable_avatar_color(id),
+            initials: compute_initials(id),
+            online: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct MessageReaction {
+    pub kind: String,
+    pub count: u32,
+    pub reacted_by_me: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct SlackMessage {
+    pub id: String,
+    pub channel_id: String,
+    pub user_id: String,
+    pub author_name: String,
+    pub author_initials: String,
+    pub author_color: u32,
+    pub text: String,
+    pub timestamp_iso: String,
+    pub display_time: String,
+    pub date_label: String,
+    pub parent_id: Option<String>,
+    pub reply_count: u32,
+    pub reactions: Vec<MessageReaction>,
+    pub pending: bool,
+}
+
+impl SlackMessage {
+    pub fn from_stream(
+        msg: &Message,
+        channel_id: &str,
+        current_user_id: &str,
+        users: &HashMap<String, UserProfile>,
+    ) -> Self {
+        let user_id = msg
+            .user
+            .as_ref()
+            .map(|u| u.id.clone())
+            .unwrap_or_else(|| "unknown".into());
+
+        let profile = users
+            .get(&user_id)
+            .cloned()
+            .or_else(|| msg.user.as_ref().map(UserProfile::from_stream))
+            .unwrap_or_else(|| UserProfile::fallback(&user_id));
+
+        let ts_iso = msg
+            .created_at
+            .clone()
+            .unwrap_or_else(|| Utc::now().to_rfc3339());
+        let (display_time, date_label) = format_timestamp(&ts_iso);
+
+        let own_set: std::collections::HashSet<&str> = msg
+            .own_reactions
+            .iter()
+            .map(|r| r.reaction_type.as_str())
+            .collect();
+
+        let mut reactions: Vec<MessageReaction> = msg
+            .reaction_counts
+            .iter()
+            .filter(|&(_, count)| *count > 0)
+            .map(|(k, &count)| {
+                let reacted = own_set.contains(k.as_str())
+                    || msg.latest_reactions.iter().any(|r| {
+                        r.reaction_type == *k
+                            && (r.user_id.as_deref() == Some(current_user_id)
+                                || r.user.as_ref().is_some_and(|u| u.id == current_user_id))
+                    });
+                MessageReaction {
+                    kind: k.clone(),
+                    count,
+                    reacted_by_me: reacted,
+                }
+            })
+            .collect();
+        reactions.sort_by(|a, b| a.kind.cmp(&b.kind));
+
+        Self {
+            id: msg.id.clone(),
+            channel_id: channel_id.to_string(),
+            user_id,
+            author_name: profile.name,
+            author_initials: profile.initials,
+            author_color: profile.avatar_color,
+            text: msg.text.clone(),
+            timestamp_iso: ts_iso,
+            display_time,
+            date_label,
+            parent_id: msg.parent_id.clone(),
+            reply_count: msg.reply_count,
+            reactions,
+            pending: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SlackChannel {
+    pub id: String,
+    pub cid: String,
+    pub channel_type: String,
+    pub name: String,
+    pub kind: ChannelKind,
+    pub workspace_id: String,
+    pub topic: String,
+    pub starred: bool,
+    pub unread_count: u32,
+    pub member_ids: Vec<String>,
+    pub messages: Vec<SlackMessage>,
+    pub threads: HashMap<String, Vec<SlackMessage>>,
+    pub canvas: CanvasDoc,
+    pub active_huddle_users: Vec<String>,
+}
+
+impl SlackChannel {
+    pub fn from_stream(
+        resp: &ChannelResponse,
+        current_user_id: &str,
+        users: &HashMap<String, UserProfile>,
+    ) -> Self {
+        let ch = &resp.channel;
+        let kind = ChannelKind::from_custom(ch.custom_str("channel_kind"), &ch.id);
+        let workspace_id = ch
+            .custom_str("workspace")
+            .unwrap_or("stream-hq")
+            .to_string();
+
+        let member_ids: Vec<String> = resp
+            .members
+            .iter()
+            .filter_map(|m| {
+                m.user_id
+                    .clone()
+                    .or_else(|| m.user.as_ref().map(|u| u.id.clone()))
+            })
+            .collect();
+
+        // For 1:1 / group DMs, compute the display name from the *other* participants
+        // so Client A sees "Bob Martinez" and Client B sees "Alice Chen"!
+        let name = if kind == ChannelKind::Dm {
+            let others: Vec<String> = member_ids
+                .iter()
+                .filter(|id| id.as_str() != current_user_id)
+                .map(|id| {
+                    users
+                        .get(id)
+                        .map(|u| u.name.clone())
+                        .unwrap_or_else(|| id.clone())
+                })
+                .collect();
+            if others.is_empty() {
+                ch.display_name().to_string()
+            } else {
+                others.join(", ")
+            }
+        } else {
+            ch.display_name().to_string()
+        };
+
+        let topic = ch.custom_str("topic").unwrap_or("").to_string();
+        let starred = ch.custom_bool("starred");
+
+        let unread_count = resp
+            .read
+            .iter()
+            .find(|r| r.user.as_ref().is_some_and(|u| u.id == current_user_id))
+            .map(|r| r.unread_messages)
+            .unwrap_or(0);
+
+        let canvas = ch
+            .custom_value("canvas")
+            .and_then(CanvasDoc::from_json)
+            .unwrap_or_else(|| CanvasDoc::default_for(&name));
+
+        let active_huddle_users = ch
+            .custom_value("active_huddle_users")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let messages: Vec<SlackMessage> = resp
+            .messages
+            .iter()
+            .filter(|m| m.parent_id.is_none() && m.deleted_at.is_none())
+            .map(|m| SlackMessage::from_stream(m, &ch.id, current_user_id, users))
+            .collect();
+
+        Self {
+            id: ch.id.clone(),
+            cid: if ch.cid.is_empty() {
+                format!("{}:{}", ch.channel_type, ch.id)
+            } else {
+                ch.cid.clone()
+            },
+            channel_type: if ch.channel_type.is_empty() {
+                "messaging".into()
+            } else {
+                ch.channel_type.clone()
+            },
+            name,
+            kind,
+            workspace_id,
+            topic,
+            starred,
+            unread_count,
+            member_ids,
+            messages,
+            threads: HashMap::new(),
+            canvas,
+            active_huddle_users,
+        }
+    }
+
+    pub fn dm_peer_id(&self, current_user_id: &str) -> Option<&str> {
+        if self.kind != ChannelKind::Dm {
+            return None;
+        }
+        self.member_ids
+            .iter()
+            .find(|id| id.as_str() != current_user_id)
+            .map(|s| s.as_str())
+    }
+}
+
+pub fn reaction_emoji(kind: &str) -> &str {
+    match kind {
+        "rocket" => "🚀",
+        "fire" => "🔥",
+        "eyes" => "👀",
+        "100" => "💯",
+        "tada" => "🎉",
+        "thumbsup" | "+1" => "👍",
+        "heart" => "❤️",
+        "laugh" | "joy" => "😂",
+        "check" | "white_check_mark" => "✅",
+        "crab" => "🦀",
+        "zap" => "⚡",
+        _ => "✨",
+    }
+}
+
+fn parse_hex_color(s: &str) -> Option<u32> {
+    let hex = s.trim().trim_start_matches('#');
+    u32::from_str_radix(hex, 16).ok()
+}
+
+fn compute_initials(name: &str) -> String {
+    let parts: Vec<&str> = name.split_whitespace().collect();
+    match parts.as_slice() {
+        [] => "?".into(),
+        [one] => one.chars().take(2).collect::<String>().to_uppercase(),
+        [first, .., last] => format!(
+            "{}{}",
+            first.chars().next().unwrap_or('?'),
+            last.chars().next().unwrap_or('?')
+        )
+        .to_uppercase(),
+    }
+}
+
+fn stable_avatar_color(seed: &str) -> u32 {
+    const PALETTE: &[u32] = &[
+        0x4A154B, 0x1264A3, 0x2BAC76, 0xE01E5A, 0xD99018, 0x2F85A3, 0x6F42C1,
+    ];
+    let hash = seed
+        .bytes()
+        .fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize));
+    PALETTE[hash % PALETTE.len()]
+}
+
+fn format_timestamp(iso: &str) -> (String, String) {
+    if let Ok(dt) = DateTime::parse_from_rfc3339(iso) {
+        let local = dt.with_timezone(&Local);
+        let today = Local::now().date_naive();
+        let date_label = if local.date_naive() == today {
+            "Today".to_string()
+        } else {
+            local.format("%A, %b %-d").to_string()
+        };
+        (local.format("%-I:%M %p").to_string(), date_label)
+    } else {
+        ("Now".into(), "Today".into())
+    }
+}
