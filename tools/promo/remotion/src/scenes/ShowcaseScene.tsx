@@ -9,9 +9,7 @@ import {
   useVideoConfig,
 } from "remotion";
 import { WallpaperBackdrop } from "../components/WallpaperBackdrop";
-
-const FONT_SANS =
-  '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif';
+import { FONT_SANS } from "../fonts";
 
 /**
  * Scene 2 (8.00s – 12.50s / 270 frames @ 60fps, True 4K 3840x2160):

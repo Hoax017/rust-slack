@@ -7,9 +7,7 @@ import {
   useVideoConfig,
 } from "remotion";
 import { WallpaperBackdrop } from "../components/WallpaperBackdrop";
-
-const FONT_SANS =
-  '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif';
+import { FONT_DISPLAY, FONT_MONO, FONT_SANS } from "../fonts";
 
 interface MetricCard {
   label: string;
@@ -71,6 +69,7 @@ export const EndMetricsScene: React.FC = () => {
         >
           <div
             style={{
+              fontFamily: FONT_DISPLAY,
               fontSize: 108,
               fontWeight: 700,
               color: "#F8FAFC",
@@ -145,8 +144,9 @@ export const EndMetricsScene: React.FC = () => {
                   </span>
                   <span
                     style={{
-                      fontSize: 28,
-                      fontWeight: 600,
+                      fontFamily: FONT_MONO,
+                      fontSize: 26,
+                      fontWeight: 700,
                       color: "#4ADE80",
                       backgroundColor: "rgba(74, 222, 128, 0.12)",
                       padding: "8px 22px",
@@ -159,6 +159,7 @@ export const EndMetricsScene: React.FC = () => {
 
                 <div
                   style={{
+                    fontFamily: FONT_DISPLAY,
                     fontSize: 120,
                     fontWeight: 700,
                     color: "#FFFFFF",
@@ -177,7 +178,7 @@ export const EndMetricsScene: React.FC = () => {
                   }}
                 >
                   Slack.app:{" "}
-                  <span style={{ color: "#F87171", fontWeight: 600 }}>
+                  <span style={{ fontFamily: FONT_MONO, color: "#F87171", fontWeight: 700 }}>
                     {m.before}
                   </span>
                 </div>

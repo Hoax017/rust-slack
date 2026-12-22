@@ -9,9 +9,7 @@ import {
   useVideoConfig,
 } from "remotion";
 import { WallpaperBackdrop } from "../components/WallpaperBackdrop";
-
-const FONT_SANS =
-  '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif';
+import { FONT_MONO, FONT_SANS } from "../fonts";
 
 /**
  * Scene 3 (12.50s – 20.00s / 450 frames @ 60fps, True 4K 3840x2160):
@@ -80,7 +78,7 @@ export const LiveDmScene: React.FC = () => {
             }}
           >
             Neevash{" "}
-            <span style={{ color: "rgba(203, 213, 225, 0.78)", fontWeight: 400 }}>
+            <span style={{ fontFamily: FONT_MONO, fontSize: 30, color: "rgba(203, 213, 225, 0.78)", fontWeight: 500 }}>
               @neevash
             </span>
           </div>
@@ -97,7 +95,7 @@ export const LiveDmScene: React.FC = () => {
             }}
           >
             Deven{" "}
-            <span style={{ color: "rgba(203, 213, 225, 0.78)", fontWeight: 400 }}>
+            <span style={{ fontFamily: FONT_MONO, fontSize: 30, color: "rgba(203, 213, 225, 0.78)", fontWeight: 500 }}>
               @d3xvn
             </span>
           </div>

@@ -9,10 +9,7 @@ import {
   useVideoConfig,
 } from "remotion";
 import { WallpaperBackdrop } from "../components/WallpaperBackdrop";
-
-const FONT_SANS =
-  '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif';
-const FONT_MONO = '"SF Mono", ui-monospace, Menlo, monospace';
+import { FONT_DISPLAY, FONT_MONO, FONT_SANS } from "../fonts";
 
 /**
  * Scene 1 (0.00s – 8.00s / 480 frames @ 60fps, True 4K 3840x2160):
@@ -115,12 +112,34 @@ export const ColdStartScene: React.FC = () => {
                 padding: "0 8px",
               }}
             >
-              <div style={{ display: "flex", alignItems: "baseline", gap: 20 }}>
-                <span style={{ fontSize: 54, fontWeight: 700, color: "#FFFFFF", letterSpacing: "-0.02em" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+                <span
+                  style={{
+                    fontFamily: FONT_DISPLAY,
+                    fontSize: 54,
+                    fontWeight: 700,
+                    color: "#FFFFFF",
+                    letterSpacing: "-0.025em",
+                  }}
+                >
                   Slack
                 </span>
-                <span style={{ fontSize: 38, fontWeight: 400, color: "rgba(226, 232, 240, 0.72)" }}>
+                <span style={{ fontSize: 34, fontWeight: 400, color: "rgba(226, 232, 240, 0.72)" }}>
                   Electron
+                </span>
+                <span
+                  style={{
+                    fontFamily: FONT_MONO,
+                    fontSize: 28,
+                    fontWeight: 700,
+                    color: "#FCA5A5",
+                    backgroundColor: "rgba(248, 113, 113, 0.14)",
+                    border: "1.5px solid rgba(248, 113, 113, 0.30)",
+                    borderRadius: 14,
+                    padding: "6px 18px",
+                  }}
+                >
+                  1.17 GB RAM
                 </span>
               </div>
               <div
@@ -190,12 +209,34 @@ export const ColdStartScene: React.FC = () => {
                 padding: "0 8px",
               }}
             >
-              <div style={{ display: "flex", alignItems: "baseline", gap: 20 }}>
-                <span style={{ fontSize: 54, fontWeight: 700, color: "#FFFFFF", letterSpacing: "-0.02em" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+                <span
+                  style={{
+                    fontFamily: FONT_DISPLAY,
+                    fontSize: 54,
+                    fontWeight: 700,
+                    color: "#FFFFFF",
+                    letterSpacing: "-0.025em",
+                  }}
+                >
                   Rust Slack
                 </span>
-                <span style={{ fontSize: 38, fontWeight: 400, color: "rgba(226, 232, 240, 0.78)" }}>
+                <span style={{ fontSize: 34, fontWeight: 400, color: "rgba(226, 232, 240, 0.78)" }}>
                   Native Rust
+                </span>
+                <span
+                  style={{
+                    fontFamily: FONT_MONO,
+                    fontSize: 28,
+                    fontWeight: 700,
+                    color: "#4ADE80",
+                    backgroundColor: "rgba(74, 222, 128, 0.14)",
+                    border: "1.5px solid rgba(74, 222, 128, 0.32)",
+                    borderRadius: 14,
+                    padding: "6px 18px",
+                  }}
+                >
+                  70 MB RAM
                 </span>
               </div>
               <div

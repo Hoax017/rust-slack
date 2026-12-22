@@ -1,9 +1,7 @@
 import React from "react";
 import { AbsoluteFill, Img, staticFile } from "remotion";
 import { WallpaperBackdrop } from "./components/WallpaperBackdrop";
-
-const FONT_SANS =
-  '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif';
+import { FONT_DISPLAY, FONT_MONO, FONT_SANS } from "./fonts";
 
 /**
  * True 4K (3840x2160) Social Poster Thumbnail using the user's real sunset wallpaper
@@ -34,14 +32,15 @@ export const FastSlackThumbnail: React.FC = () => {
         >
           <div
             style={{
+              fontFamily: FONT_MONO,
               backgroundColor: "rgba(15, 17, 23, 0.80)",
               backdropFilter: "blur(32px)",
               border: "2px solid rgba(255, 255, 255, 0.14)",
               borderRadius: 999,
               padding: "14px 36px",
-              fontSize: 30,
-              fontWeight: 600,
-              letterSpacing: "0.08em",
+              fontSize: 28,
+              fontWeight: 700,
+              letterSpacing: "0.06em",
               color: "rgba(241, 245, 249, 0.92)",
               marginBottom: 56,
             }}
@@ -51,6 +50,7 @@ export const FastSlackThumbnail: React.FC = () => {
 
           <div
             style={{
+              fontFamily: FONT_DISPLAY,
               fontSize: 108,
               fontWeight: 600,
               color: "rgba(241, 245, 249, 0.94)",
@@ -62,8 +62,9 @@ export const FastSlackThumbnail: React.FC = () => {
           </div>
           <div
             style={{
+              fontFamily: FONT_DISPLAY,
               fontSize: 192,
-              fontWeight: 800,
+              fontWeight: 700,
               color: "#F87171",
               letterSpacing: "-0.035em",
               lineHeight: 1.02,
@@ -75,6 +76,7 @@ export const FastSlackThumbnail: React.FC = () => {
 
           <div
             style={{
+              fontFamily: FONT_DISPLAY,
               fontSize: 108,
               fontWeight: 600,
               color: "rgba(241, 245, 249, 0.94)",
@@ -86,8 +88,9 @@ export const FastSlackThumbnail: React.FC = () => {
           </div>
           <div
             style={{
+              fontFamily: FONT_DISPLAY,
               fontSize: 204,
-              fontWeight: 800,
+              fontWeight: 700,
               color: "#4ADE80",
               letterSpacing: "-0.035em",
               lineHeight: 1.0,
