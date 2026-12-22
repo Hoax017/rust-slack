@@ -21,6 +21,7 @@ def run_cli(args: list[str], stdin_json: dict | None = None) -> dict | str:
         input=json.dumps(stdin_json) if stdin_json is not None else None,
         text=True,
         capture_output=True,
+        timeout=30,
     )
     if proc.returncode != 0:
         raise RuntimeError(
@@ -35,11 +36,11 @@ def run_cli(args: list[str], stdin_json: dict | None = None) -> dict | str:
 
 def verify_isolated_app() -> None:
     status = run_cli(["status"])
-    assert isinstance(status, str)
-    if EXPECTED_APP_ID not in status or EXPECTED_APP_NAME not in status:
+    status_text = status if isinstance(status, str) else json.dumps(status)
+    if EXPECTED_APP_ID not in status_text or EXPECTED_APP_NAME not in status_text:
         raise SystemExit(
             f"ABORTING: Current getstream app is not {EXPECTED_APP_NAME} ({EXPECTED_APP_ID}).\n"
-            f"Status output:\n{status}"
+            f"Status output:\n{status_text}"
         )
     print(f"[ok] Verified isolated target app: {EXPECTED_APP_NAME} ({EXPECTED_APP_ID})")
 
@@ -389,7 +390,7 @@ def seed_channels_and_messages() -> None:
         ("general", "seed-gen-2", "alice", "Just checked Activity Monitor — the native Rust build is sitting under 45 MB physical footprint while Slack Helper processes alone were well over 1 GB.", None),
         ("general", "seed-gen-3", "bob", "And the typography + Aubergine sidebar match Slack's post-login layout down to the pixel. Try hitting `Cmd+K` to jump between channels!", None),
         ("general", "seed-gen-4", "elena", "Reminder: click the **Canvas** icon in the channel header to view and edit the shared channel doc live.", None),
-        ("engineering", "seed-eng-1", "marcus", "Our custom `stream-chat-rs` client multiplexes all channel events over a single persistent WSS connection to `chat.stream-io-api.com/connect`.", None),
+        ("engineering", "seed-eng-1", "marcus", "Our custom `stream-chat-rs` client multiplexes all channel events over a single persistent WSS connection to `chat.stream-io-api.com/api/v2/connect`.", None),
         ("engineering", "seed-eng-2", "david", "For Huddles, `GetStream/stream-video-rust` (`getstream` crate) handles SFU WebRTC signaling, Opus decoding to PCM, and automatic reconnects natively in Rust.", None),
         ("engineering", "seed-eng-3", "alice", "Bridging `cpal` CoreAudio streams directly into `getstream` PCM tracks keeps audio latency super tight with no browser media engine overhead.", None),
         ("engineering", "seed-eng-3-r1", "marcus", "Are we using a lock-free ring buffer between the CoreAudio callback thread and the Tokio runtime?", "seed-eng-3"),

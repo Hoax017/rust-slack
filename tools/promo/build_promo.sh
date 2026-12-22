@@ -4,7 +4,11 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PROMO_DIR="$ROOT_DIR/tools/promo"
 OUT_DIR="$ROOT_DIR/docs/promo"
-mkdir -p "$OUT_DIR"
+mkdir -p "$OUT_DIR" "$ROOT_DIR/target"
+
+for tool in swiftc ffmpeg ffprobe python3; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "Missing required tool: $tool" >&2; exit 1; }
+done
 
 RENDER_BIN="$ROOT_DIR/target/render_promo"
 AUDIO_WAV="$ROOT_DIR/target/promo_audio.wav"
@@ -12,7 +16,10 @@ OUT_MP4="$OUT_DIR/fast_slack_promo.mp4"
 
 echo "[1/4] Measuring live Stream Chat WSS DM roundtrip latency..."
 LIVE_MS=$(cd "$ROOT_DIR" && cargo run -q -p stream-chat-rs --example two_client_dm 2>/dev/null | sed -n 's/.*in \([0-9]*\)ms.*/\1/p' | tail -n 1 || true)
-LIVE_MS="${LIVE_MS:-148}"
+if [[ -z "$LIVE_MS" ]]; then
+  echo "      [warn] Live DM probe failed; falling back to 148ms" >&2
+  LIVE_MS="148"
+fi
 echo "      Live measured Stream Chat WSS roundtrip: ${LIVE_MS}ms"
 
 echo "[2/4] Compiling native macOS CoreGraphics/AppKit 1080p60 renderer..."

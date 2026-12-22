@@ -10,7 +10,9 @@ if [[ ! -x "$BIN" ]]; then
 fi
 
 echo "Launching two native Rust fast_slack clients side-by-side (alice & bob)..."
-(cd "$ROOT_DIR" && "$BIN" --profile alice --left &)
+(cd "$ROOT_DIR" && "$BIN" --profile alice --left >/tmp/fast_slack_alice.log 2>&1 &)
+ALICE_PID=$!
 sleep 0.5
-(cd "$ROOT_DIR" && "$BIN" --profile bob --right &)
-echo "Both clients launched. Open DM 'Bob Martinez' / 'Alice Chen' to test live messaging, Canvas sync, and Huddles!"
+(cd "$ROOT_DIR" && "$BIN" --profile bob --right >/tmp/fast_slack_bob.log 2>&1 &)
+BOB_PID=$!
+echo "Launched alice (PID $ALICE_PID, /tmp/fast_slack_alice.log) & bob (PID $BOB_PID, /tmp/fast_slack_bob.log)."

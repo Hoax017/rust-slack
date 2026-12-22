@@ -27,11 +27,11 @@ Direct inspection of `rust-ui/ui`'s `README.md` and `Cargo.toml` revealed:
 ### Verdict on `rust-ui.com`
 **Not a fit** for a zero-WebView, pure-native Rust desktop app. `rust-ui` is well-suited for Dioxus web/fullstack or WebView-backed desktop apps, not pure GPU-rendered native Rust.
 
-## Chosen Stack: GPUI (`gpui 0.3.0` + `gpui_platform 0.3.0`)
+## Chosen Stack: GPUI (`gpui 0.2.2` with `runtime_shaders`)
 
-Verified from `crates.io` (`gpui 0.3.0`, released 2026-12-09):
+Verified from `crates.io` (`gpui 0.2.2` on `rustc 1.99.1`, `aarch64-apple-darwin`):
 
-| Criterion | `rust-ui` (Dioxus 0.7) | `rust-ui` on Blitz (0.8-alpha) | **GPUI `0.3.0` (Metal)** |
+| Criterion | `rust-ui` (Dioxus 0.7) | `rust-ui` on Blitz (0.8-alpha) | **GPUI `0.2.2` (Metal)** |
 |---|---|---|---|
 | Zero WebView / Zero JS | No (`WKWebView` + `web-sys`) | Incompatible (`web-sys` fails) | **Yes (100% native Metal + CoreText)** |
 | 120fps ProMotion Pacing | Limited by WebView IPC/DOM | Alpha; layout recompute churn | **Yes (on-demand Metal frames, ≤8.3ms)** |
@@ -39,13 +39,13 @@ Verified from `crates.io` (`gpui 0.3.0`, released 2026-12-09):
 | Slack UI Expressiveness | Tailwind v4 CSS | Broken components | **Tailwind-like Rust DSL (`div().flex().bg(...)`)** |
 | Build / Binary Footprint | Requires Node.js + pnpm + dx | Alpha crates | **Pure `cargo build --release`, single binary** |
 
-### Note on `gpui-component` (`1.1.0`) vs. Lean Pure `gpui` (`0.3.0`)
-`gpui-component 1.1.0` pulls in heavy editor dependencies (`tree-sitter-*`, `lsp-types`, etc.) that inflate compile times and binary/memory footprint. Building a lean, purpose-built Slack component module directly on **`gpui 0.3.0`** gives us:
+### Note on `gpui-component` (`1.1.0`) vs. Lean Pure `gpui` (`0.2.2`)
+`gpui-component 1.1.0` pulls in heavy editor dependencies (`tree-sitter-*`, `lsp-types`, etc.) that inflate compile times and binary/memory footprint. Building a lean, purpose-built Slack component module directly on **`gpui 0.2.2`** gives us:
 - Faster clean/incremental compiles and smaller binary + RAM footprint
 - 100% pixel-faithful Slack styling without fighting third-party theme overrides
 - Direct control over virtualized message lists (`uniform_list` / `list`), native IME text input (`EntityInputHandler`), popovers, and Metal rendering.
 
 ## Consequences
 
-- `crates/fast-slack-ui` will target `gpui = "0.3.0"` and `gpui_platform = "0.3.0"` directly.
+- `crates/fast-slack-ui` targets `gpui = { version = "0.2.2", features = ["runtime_shaders"] }` directly.
 - We verify zero WebView / browser / JS crates in `Cargo.lock` as part of Phase 5 benchmarking.

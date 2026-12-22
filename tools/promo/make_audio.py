@@ -81,6 +81,8 @@ for freq, amp in [(130.81, 0.08), (196.00, 0.06), (261.63, 0.055), (329.63, 0.04
 for delay in [0.35, 0.50, 0.65, 0.80, 0.95, 1.10]:
     add_tone(14.5 + delay, 0.04, 880.0, 1174.0, 0.045, decay=9.0)
 
+if len(sys.argv) < 2:
+    raise SystemExit(f"Usage: {sys.argv[0]} <output.wav>")
 out_path = sys.argv[1]
 with wave.open(out_path, "wb") as wf:
     wf.setnchannels(2)

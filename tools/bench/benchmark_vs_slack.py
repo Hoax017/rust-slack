@@ -25,20 +25,23 @@ SLACK_APP = Path("/Applications/Slack.app")
 REPORT_PATH = ROOT / "docs" / "benchmarks" / "slack_vs_fast_slack.md"
 
 
-def run(cmd: list[str], cwd: Path | None = None, timeout: int = 30) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, timeout=timeout)
+def run(cmd: list[str], cwd: Path | None = None, timeout: int = 30, check: bool = False) -> subprocess.CompletedProcess:
+    proc = subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, timeout=timeout)
+    if check and proc.returncode != 0:
+        raise RuntimeError(f"Command failed ({proc.returncode}): {' '.join(cmd)}\n{proc.stderr}")
+    return proc
 
 
 def disk_size_mb(path: Path) -> float:
     if path.is_file():
         return path.stat().st_size / (1024 * 1024)
-    out = run(["du", "-sk", str(path)]).stdout.strip()
+    out = run(["du", "-sk", str(path)], check=True).stdout.strip()
     kb = int(out.split()[0])
     return kb / 1024.0
 
 
 def audit_linkage(binary: Path) -> tuple[list[str], list[str]]:
-    out = run(["otool", "-L", str(binary)]).stdout
+    out = run(["otool", "-L", str(binary)], check=True).stdout
     libs = [line.strip().split()[0] for line in out.splitlines()[1:] if line.strip()]
     webview_hits = [
         lib
@@ -50,7 +53,7 @@ def audit_linkage(binary: Path) -> tuple[list[str], list[str]]:
 
 def snapshot_processes(match_fn) -> dict:
     # Columns: pid, rss (KB), %cpu, command
-    out = run(["ps", "-axo", "pid=,rss=,%cpu=,comm="]).stdout
+    out = run(["ps", "-axo", "pid=,rss=,%cpu=,comm="], check=True).stdout
     pids: list[int] = []
     rss_kb = 0
     cpu_pct = 0.0
@@ -61,8 +64,8 @@ def snapshot_processes(match_fn) -> dict:
         if len(parts) < 4:
             continue
         pid_s, rss_s, cpu_s, comm = parts
-        if match_fn(comm):
-            pid = int(pid_s)
+        pid = int(pid_s)
+        if match_fn(pid, comm):
             pids.append(pid)
             rss_kb += int(rss_s)
             cpu_pct += float(cpu_s)
@@ -104,13 +107,13 @@ def snapshot_processes(match_fn) -> dict:
 
 
 def measure_slack() -> tuple[dict, bool]:
-    snap = snapshot_processes(lambda c: "/Applications/Slack.app/" in c)
+    snap = snapshot_processes(lambda _pid, c: "/Applications/Slack.app/" in c)
     was_running = snap["process_count"] > 0
     if not was_running:
         print("[info] Slack.app not currently running; launching temporarily for live benchmark...")
         run(["open", "-g", "-a", "Slack"])
         time.sleep(10)
-        snap = snapshot_processes(lambda c: "/Applications/Slack.app/" in c)
+        snap = snapshot_processes(lambda _pid, c: "/Applications/Slack.app/" in c)
     return snap, was_running
 
 
@@ -126,7 +129,15 @@ def measure_fast_slack_idle() -> tuple[dict, float]:
     try:
         # Wait until live WSS connection + initial window settles (8s steady-state idle)
         time.sleep(8)
-        snap = snapshot_processes(lambda c: str(FAST_SLACK_BIN) in c or c.endswith("/fast_slack"))
+        if proc.poll() is not None:
+            out, err = proc.communicate(timeout=2)
+            raise RuntimeError(
+                f"fast_slack exited prematurely (code {proc.returncode}):\n{out}\n{err}"
+            )
+        target_pid = proc.pid
+        snap = snapshot_processes(lambda pid, _c: pid == target_pid)
+        if snap["process_count"] == 0:
+            raise RuntimeError(f"Could not observe fast_slack PID {target_pid} in process table")
         elapsed_settle = time.perf_counter() - t0
         return snap, elapsed_settle
     finally:
@@ -175,16 +186,17 @@ def main() -> None:
     slack_snap, slack_was_running = measure_slack()
     print(f"      Slack: procs={slack_snap['process_count']} threads={slack_snap['thread_count']} rss={slack_snap['rss_mb']:.1f} MB phys={slack_snap['phys_footprint_mb']}")
 
-    print("[3/5] Measuring fast_slack (--release, live Stream WSS connected) steady-state idle...")
-    rust_snap, _ = measure_fast_slack_idle()
-    print(f"      fast_slack: procs={rust_snap['process_count']} threads={rust_snap['thread_count']} rss={rust_snap['rss_mb']:.1f} MB phys={rust_snap['phys_footprint_mb']}")
+    try:
+        print("[3/5] Measuring fast_slack (--release, live Stream WSS connected) steady-state idle...")
+        rust_snap, _ = measure_fast_slack_idle()
+        print(f"      fast_slack: procs={rust_snap['process_count']} threads={rust_snap['thread_count']} rss={rust_snap['rss_mb']:.1f} MB phys={rust_snap['phys_footprint_mb']}")
 
-    print("[4/5] Running 120Hz active Metal scroll benchmark (`--bench-scroll`)...")
-    scroll = measure_fast_slack_scroll_120hz()
-    print(f"      Scroll telemetry: {scroll}")
-
-    if not slack_was_running:
-        run(["osascript", "-e", 'tell application "Slack" to quit'])
+        print("[4/5] Running 120Hz active Metal scroll benchmark (`--bench-scroll`)...")
+        scroll = measure_fast_slack_scroll_120hz()
+        print(f"      Scroll telemetry: {scroll}")
+    finally:
+        if not slack_was_running:
+            run(["osascript", "-e", 'tell application "Slack" to quit'])
 
     print("[5/5] Writing benchmark report...")
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
