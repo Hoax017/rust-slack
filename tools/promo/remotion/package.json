@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "studio": "remotion studio",
-    "render": "remotion render FastSlackLaunch ../../../docs/promo/fast_slack_launch_16x9.mp4 --codec=h264 --crf=17 --pixel-format=yuv420p --audio-bitrate=192k",
+    "render": "remotion render FastSlackLaunch ../../../docs/promo/fast_slack_launch_16x9.mp4 --codec=h264 --crf=14 --pixel-format=yuv420p --audio-bitrate=192k",
     "thumb": "remotion still FastSlackThumbnail ../../../docs/promo/fast_slack_thumbnail.png"
   },
   "dependencies": {

@@ -11,14 +11,14 @@ export const RemotionRoot: React.FC = () => {
         component={FastSlackLaunch}
         durationInFrames={1710} // 28.50s @ 60fps
         fps={60}
-        width={1920}
-        height={1080}
+        width={3840} // True 4K UHD!
+        height={2160}
       />
       <Still
         id="FastSlackThumbnail"
         component={FastSlackThumbnail}
-        width={1920}
-        height={1080}
+        width={3840}
+        height={2160}
       />
     </>
   );

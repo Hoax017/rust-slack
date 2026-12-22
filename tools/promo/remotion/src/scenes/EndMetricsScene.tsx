@@ -29,9 +29,9 @@ const METRICS: MetricCard[] = [
 ];
 
 /**
- * Scene 4 (20.00s – 28.50s / 510 frames @ 60fps):
- * All benchmark metrics saved for right here — clean frosted matte dark cards over the user's
- * blurred sunset desktop photo, zero neon glow, holding rock-steady for ~6.6 seconds.
+ * Scene 4 (20.00s – 28.50s / 510 frames @ 60fps, True 4K 3840x2160):
+ * Clean matte frosted dark metric cards over the user's blurred sunset desktop photo,
+ * holding steady for ~6.6 seconds over Lyria 3.5's natural resonant tail.
  */
 export const EndMetricsScene: React.FC = () => {
   const frame = useCurrentFrame();
@@ -56,7 +56,7 @@ export const EndMetricsScene: React.FC = () => {
 
   return (
     <AbsoluteFill style={{ fontFamily: FONT_SANS, opacity: fadeIn }}>
-      <WallpaperBackdrop blurPx={26} dimOpacity={0.44} />
+      <WallpaperBackdrop blurPx={52} dimOpacity={0.44} />
 
       <AbsoluteFill
         style={{
@@ -64,21 +64,20 @@ export const EndMetricsScene: React.FC = () => {
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          padding: "56px 120px",
+          padding: "112px 240px",
         }}
       >
-        {/* Clean editorial headline */}
         <div
           style={{
             textAlign: "center",
-            marginBottom: 42,
-            transform: `translateY(${interpolate(headerSpring, [0, 1], [14, 0])}px)`,
+            marginBottom: 84,
+            transform: `translateY(${interpolate(headerSpring, [0, 1], [28, 0])}px)`,
             opacity: interpolate(headerSpring, [0, 1], [0, 1]),
           }}
         >
           <div
             style={{
-              fontSize: 52,
+              fontSize: 104,
               fontWeight: 700,
               color: "#F8FAFC",
               letterSpacing: "-0.03em",
@@ -92,8 +91,8 @@ export const EndMetricsScene: React.FC = () => {
           </div>
           <div
             style={{
-              marginTop: 12,
-              fontSize: 21,
+              marginTop: 24,
+              fontSize: 42,
               fontWeight: 400,
               color: "rgba(226, 232, 240, 0.78)",
             }}
@@ -102,12 +101,11 @@ export const EndMetricsScene: React.FC = () => {
           </div>
         </div>
 
-        {/* 2x3 Clean Matte Frosted Cards (Zero Glow!) */}
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(3, 516px)",
-            gap: 28,
+            gridTemplateColumns: "repeat(3, 1032px)",
+            gap: 56,
           }}
         >
           {METRICS.map((m) => {
@@ -121,17 +119,17 @@ export const EndMetricsScene: React.FC = () => {
                 key={m.label}
                 style={{
                   backgroundColor: "rgba(14, 16, 22, 0.80)",
-                  backdropFilter: "blur(24px)",
-                  border: "1px solid rgba(255, 255, 255, 0.12)",
-                  borderRadius: 18,
-                  padding: "24px 28px",
-                  height: 224,
+                  backdropFilter: "blur(48px)",
+                  border: "2px solid rgba(255, 255, 255, 0.12)",
+                  borderRadius: 36,
+                  padding: "48px 56px",
+                  height: 448,
                   boxSizing: "border-box",
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "space-between",
-                  boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
-                  transform: `translateY(${interpolate(s, [0, 1], [18, 0])}px)`,
+                  boxShadow: "0 28px 72px rgba(0, 0, 0, 0.36)",
+                  transform: `translateY(${interpolate(s, [0, 1], [36, 0])}px)`,
                   opacity: interpolate(s, [0, 1], [0, 1]),
                 }}
               >
@@ -144,7 +142,7 @@ export const EndMetricsScene: React.FC = () => {
                 >
                   <span
                     style={{
-                      fontSize: 17,
+                      fontSize: 34,
                       fontWeight: 500,
                       color: "rgba(203, 213, 225, 0.86)",
                     }}
@@ -153,12 +151,12 @@ export const EndMetricsScene: React.FC = () => {
                   </span>
                   <span
                     style={{
-                      fontSize: 14,
+                      fontSize: 28,
                       fontWeight: 600,
                       color: "#4ADE80",
                       backgroundColor: "rgba(74, 222, 128, 0.12)",
-                      padding: "4px 11px",
-                      borderRadius: 8,
+                      padding: "8px 22px",
+                      borderRadius: 16,
                     }}
                   >
                     {m.delta}
@@ -167,7 +165,7 @@ export const EndMetricsScene: React.FC = () => {
 
                 <div
                   style={{
-                    fontSize: 58,
+                    fontSize: 116,
                     fontWeight: 700,
                     color: "#FFFFFF",
                     letterSpacing: "-0.03em",
@@ -180,7 +178,7 @@ export const EndMetricsScene: React.FC = () => {
 
                 <div
                   style={{
-                    fontSize: 18,
+                    fontSize: 36,
                     color: "rgba(148, 163, 184, 0.86)",
                   }}
                 >
@@ -194,29 +192,28 @@ export const EndMetricsScene: React.FC = () => {
           })}
         </div>
 
-        {/* Clean Closing Wordmark (lands at ~21.7s, holds rock-steady for ~6.8s!) */}
         <div
           style={{
-            marginTop: 44,
+            marginTop: 88,
             textAlign: "center",
-            transform: `translateY(${interpolate(footerSpring, [0, 1], [12, 0])}px)`,
+            transform: `translateY(${interpolate(footerSpring, [0, 1], [24, 0])}px)`,
             opacity: interpolate(footerSpring, [0, 1], [0, 1]),
           }}
         >
-          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "center", gap: 16 }}>
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "center", gap: 32 }}>
             <span
               style={{
-                fontSize: 40,
+                fontSize: 80,
                 fontWeight: 700,
                 color: "#FFFFFF",
                 letterSpacing: "-0.025em",
               }}
             >
-              fast_slack
+              Rust Slack
             </span>
             <span
               style={{
-                fontSize: 23,
+                fontSize: 46,
                 fontWeight: 400,
                 color: "rgba(226, 232, 240, 0.86)",
               }}
@@ -226,8 +223,8 @@ export const EndMetricsScene: React.FC = () => {
           </div>
           <div
             style={{
-              marginTop: 8,
-              fontSize: 18,
+              marginTop: 16,
+              fontSize: 36,
               color: "rgba(203, 213, 225, 0.72)",
             }}
           >

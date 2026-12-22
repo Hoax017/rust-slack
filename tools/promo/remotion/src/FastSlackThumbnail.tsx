@@ -6,13 +6,13 @@ const FONT_SANS =
   '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif';
 
 /**
- * Clean 1920x1080 Social Poster Thumbnail using the user's real sunset wallpaper
- * and the exact uncropped fast_slack window (zero neon glow, zero cut edges).
+ * True 4K (3840x2160) Social Poster Thumbnail using the user's real sunset wallpaper
+ * and the exact uncropped Rust Slack window (zero glow, zero cut edges).
  */
 export const FastSlackThumbnail: React.FC = () => {
   return (
     <AbsoluteFill style={{ fontFamily: FONT_SANS }}>
-      <WallpaperBackdrop blurPx={18} dimOpacity={0.34} />
+      <WallpaperBackdrop blurPx={36} dimOpacity={0.34} />
 
       <AbsoluteFill
         style={{
@@ -20,39 +20,38 @@ export const FastSlackThumbnail: React.FC = () => {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          padding: "72px 84px",
-          gap: 56,
+          padding: "144px 168px",
+          gap: 112,
         }}
       >
-        {/* Left editorial typography */}
         <div
           style={{
             display: "flex",
             flexDirection: "column",
             alignItems: "flex-start",
-            maxWidth: 640,
+            maxWidth: 1280,
           }}
         >
           <div
             style={{
               backgroundColor: "rgba(15, 17, 23, 0.80)",
-              backdropFilter: "blur(16px)",
-              border: "1px solid rgba(255, 255, 255, 0.14)",
+              backdropFilter: "blur(32px)",
+              border: "2px solid rgba(255, 255, 255, 0.14)",
               borderRadius: 999,
-              padding: "7px 18px",
-              fontSize: 15,
+              padding: "14px 36px",
+              fontSize: 30,
               fontWeight: 600,
               letterSpacing: "0.08em",
               color: "rgba(241, 245, 249, 0.92)",
-              marginBottom: 28,
+              marginBottom: 56,
             }}
           >
-            NATIVE RUST · ZERO WEBVIEWS
+            RUST SLACK · ZERO WEBVIEWS
           </div>
 
           <div
             style={{
-              fontSize: 54,
+              fontSize: 108,
               fontWeight: 600,
               color: "rgba(241, 245, 249, 0.94)",
               letterSpacing: "-0.025em",
@@ -63,12 +62,12 @@ export const FastSlackThumbnail: React.FC = () => {
           </div>
           <div
             style={{
-              fontSize: 96,
+              fontSize: 192,
               fontWeight: 800,
               color: "#F87171",
               letterSpacing: "-0.035em",
               lineHeight: 1.02,
-              marginBottom: 20,
+              marginBottom: 40,
             }}
           >
             1.17 GB.
@@ -76,7 +75,7 @@ export const FastSlackThumbnail: React.FC = () => {
 
           <div
             style={{
-              fontSize: 54,
+              fontSize: 108,
               fontWeight: 600,
               color: "rgba(241, 245, 249, 0.94)",
               letterSpacing: "-0.025em",
@@ -87,12 +86,12 @@ export const FastSlackThumbnail: React.FC = () => {
           </div>
           <div
             style={{
-              fontSize: 102,
+              fontSize: 204,
               fontWeight: 800,
               color: "#4ADE80",
               letterSpacing: "-0.035em",
               lineHeight: 1.0,
-              marginBottom: 32,
+              marginBottom: 64,
             }}
           >
             70 MB.
@@ -100,7 +99,7 @@ export const FastSlackThumbnail: React.FC = () => {
 
           <div
             style={{
-              fontSize: 21,
+              fontSize: 42,
               fontWeight: 500,
               color: "rgba(226, 232, 240, 0.88)",
             }}
@@ -109,15 +108,15 @@ export const FastSlackThumbnail: React.FC = () => {
           </div>
         </div>
 
-        {/* Right: exact uncropped fast_slack window (1350x890 -> 1080x712 exact aspect!) */}
+        {/* Exact uncropped Rust Slack window (1350x890 -> 2160x1424 exact aspect at 4K!) */}
         <div
           style={{
-            width: 1080,
-            height: 712,
-            borderRadius: 14,
+            width: 2160,
+            height: 1424,
+            borderRadius: 28,
             overflow: "hidden",
-            border: "1px solid rgba(255, 255, 255, 0.18)",
-            boxShadow: "0 28px 64px rgba(0, 0, 0, 0.56)",
+            border: "2px solid rgba(255, 255, 255, 0.18)",
+            boxShadow: "0 56px 128px rgba(0, 0, 0, 0.56)",
             flexShrink: 0,
             backgroundColor: "#131a38",
           }}

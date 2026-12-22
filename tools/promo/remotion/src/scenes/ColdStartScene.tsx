@@ -15,23 +15,21 @@ const FONT_SANS =
 const FONT_MONO = '"SF Mono", ui-monospace, Menlo, monospace';
 
 /**
- * Scene 1 (0.00s – 8.50s / 510 frames @ 60fps):
- * Opens IMMEDIATELY on the real side-by-side cold start of Slack vs fast_slack.
- * Both frames match the exact 1800:1169 display aspect ratio so 100% of the desktop,
- * menu bar, full window, and complete Dock stay visible with zero cropping.
+ * Scene 1 (0.00s – 8.00s / 480 frames @ 60fps, True 4K 3840x2160):
+ * Opens IMMEDIATELY on the real side-by-side cold start of Slack vs Rust Slack.
+ * Each desktop frame is 1768 x 1148 (exact 1800:1169 display aspect ratio — zero cropping!).
  */
 export const ColdStartScene: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = frame / fps;
 
-  // Gentle natural spring entrance on frame 0
   const enter = spring({
     frame,
     fps,
     config: { damping: 22, stiffness: 150, mass: 0.9 },
   });
-  const fadeOut = interpolate(frame, [490, 510], [1, 0], {
+  const fadeOut = interpolate(frame, [460, 480], [1, 0], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
@@ -67,13 +65,13 @@ export const ColdStartScene: React.FC = () => {
         ? "Ready in 0.90s · 50ms first paint"
         : "Window painted in 50ms…";
 
-  // Exact 1800 / 1169 = 1.5398 aspect ratio -> 884 x 574 (zero pixel cropping!)
-  const cardWidth = 884;
-  const cardHeight = 574;
+  // Native 4K card dimensions matching exact 1800:1169 display aspect (1768 / 1148 = 1.540)
+  const cardWidth = 1768;
+  const cardHeight = 1148;
 
   return (
     <AbsoluteFill style={{ fontFamily: FONT_SANS, opacity: fadeOut }}>
-      <WallpaperBackdrop blurPx={14} dimOpacity={0.26} />
+      <WallpaperBackdrop blurPx={28} dimOpacity={0.26} />
 
       <AbsoluteFill
         style={{
@@ -81,49 +79,47 @@ export const ColdStartScene: React.FC = () => {
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          padding: "36px 56px",
-          transform: `translateY(${interpolate(enter, [0, 1], [14, 0])}px)`,
+          padding: "72px 112px",
+          transform: `translateY(${interpolate(enter, [0, 1], [28, 0])}px)`,
           opacity: interpolate(enter, [0, 1], [0.2, 1]),
         }}
       >
-        {/* Subtle context header */}
         <div
           style={{
-            fontSize: 20,
+            fontSize: 40,
             fontWeight: 500,
             color: "rgba(241, 245, 249, 0.86)",
             letterSpacing: "-0.01em",
-            marginBottom: 34,
+            marginBottom: 68,
           }}
         >
           Cold start on macOS (Apple M4 Pro)
         </div>
 
-        {/* Side-by-side full uncropped desktops */}
         <div
           style={{
             display: "flex",
             flexDirection: "row",
-            gap: 40,
+            gap: 80,
             alignItems: "flex-start",
           }}
         >
-          {/* LEFT: Slack.app */}
+          {/* LEFT: Slack */}
           <div style={{ width: cardWidth, display: "flex", flexDirection: "column" }}>
             <div
               style={{
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
-                marginBottom: 14,
-                padding: "0 4px",
+                marginBottom: 28,
+                padding: "0 8px",
               }}
             >
-              <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-                <span style={{ fontSize: 27, fontWeight: 700, color: "#FFFFFF", letterSpacing: "-0.02em" }}>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 20 }}>
+                <span style={{ fontSize: 54, fontWeight: 700, color: "#FFFFFF", letterSpacing: "-0.02em" }}>
                   Slack
                 </span>
-                <span style={{ fontSize: 19, fontWeight: 400, color: "rgba(226, 232, 240, 0.72)" }}>
+                <span style={{ fontSize: 38, fontWeight: 400, color: "rgba(226, 232, 240, 0.72)" }}>
                   Electron
                 </span>
               </div>
@@ -131,14 +127,14 @@ export const ColdStartScene: React.FC = () => {
                 style={{
                   fontFamily: FONT_MONO,
                   fontVariantNumeric: "tabular-nums",
-                  fontSize: 21,
+                  fontSize: 42,
                   fontWeight: 700,
                   color: slackDone ? "#FCD34D" : "#F8FAFC",
                   backgroundColor: "rgba(15, 17, 23, 0.84)",
-                  border: "1px solid rgba(255, 255, 255, 0.14)",
-                  borderRadius: 10,
-                  padding: "6px 16px",
-                  minWidth: 112,
+                  border: "2px solid rgba(255, 255, 255, 0.14)",
+                  borderRadius: 20,
+                  padding: "12px 32px",
+                  minWidth: 224,
                   textAlign: "center",
                 }}
               >
@@ -150,11 +146,11 @@ export const ColdStartScene: React.FC = () => {
               style={{
                 width: cardWidth,
                 height: cardHeight,
-                borderRadius: 14,
+                borderRadius: 28,
                 overflow: "hidden",
                 backgroundColor: "#0d0f14",
-                border: "1px solid rgba(255, 255, 255, 0.16)",
-                boxShadow: "0 20px 44px rgba(0, 0, 0, 0.48)",
+                border: "2px solid rgba(255, 255, 255, 0.16)",
+                boxShadow: "0 40px 88px rgba(0, 0, 0, 0.48)",
               }}
             >
               <OffthreadVideo
@@ -172,9 +168,9 @@ export const ColdStartScene: React.FC = () => {
 
             <div
               style={{
-                marginTop: 16,
+                marginTop: 32,
                 textAlign: "center",
-                fontSize: 18,
+                fontSize: 36,
                 fontWeight: 500,
                 color: "rgba(226, 232, 240, 0.82)",
               }}
@@ -183,22 +179,22 @@ export const ColdStartScene: React.FC = () => {
             </div>
           </div>
 
-          {/* RIGHT: fast_slack */}
+          {/* RIGHT: Rust Slack */}
           <div style={{ width: cardWidth, display: "flex", flexDirection: "column" }}>
             <div
               style={{
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
-                marginBottom: 14,
-                padding: "0 4px",
+                marginBottom: 28,
+                padding: "0 8px",
               }}
             >
-              <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-                <span style={{ fontSize: 27, fontWeight: 700, color: "#FFFFFF", letterSpacing: "-0.02em" }}>
-                  fast_slack
+              <div style={{ display: "flex", alignItems: "baseline", gap: 20 }}>
+                <span style={{ fontSize: 54, fontWeight: 700, color: "#FFFFFF", letterSpacing: "-0.02em" }}>
+                  Rust Slack
                 </span>
-                <span style={{ fontSize: 19, fontWeight: 400, color: "rgba(226, 232, 240, 0.78)" }}>
+                <span style={{ fontSize: 38, fontWeight: 400, color: "rgba(226, 232, 240, 0.78)" }}>
                   Native Rust
                 </span>
               </div>
@@ -206,16 +202,16 @@ export const ColdStartScene: React.FC = () => {
                 style={{
                   fontFamily: FONT_MONO,
                   fontVariantNumeric: "tabular-nums",
-                  fontSize: 21,
+                  fontSize: 42,
                   fontWeight: 700,
                   color: rustDone ? "#4ADE80" : "#F8FAFC",
                   backgroundColor: rustDone ? "rgba(13, 38, 28, 0.90)" : "rgba(15, 17, 23, 0.84)",
                   border: rustDone
-                    ? "1px solid rgba(74, 222, 128, 0.45)"
-                    : "1px solid rgba(255, 255, 255, 0.14)",
-                  borderRadius: 10,
-                  padding: "6px 16px",
-                  minWidth: 124,
+                    ? "2px solid rgba(74, 222, 128, 0.45)"
+                    : "2px solid rgba(255, 255, 255, 0.14)",
+                  borderRadius: 20,
+                  padding: "12px 32px",
+                  minWidth: 248,
                   textAlign: "center",
                 }}
               >
@@ -227,13 +223,13 @@ export const ColdStartScene: React.FC = () => {
               style={{
                 width: cardWidth,
                 height: cardHeight,
-                borderRadius: 14,
+                borderRadius: 28,
                 overflow: "hidden",
                 backgroundColor: "#0d0f14",
                 border: rustDone
-                  ? "1.5px solid rgba(74, 222, 128, 0.48)"
-                  : "1px solid rgba(255, 255, 255, 0.16)",
-                boxShadow: "0 20px 44px rgba(0, 0, 0, 0.48)",
+                  ? "3px solid rgba(74, 222, 128, 0.48)"
+                  : "2px solid rgba(255, 255, 255, 0.16)",
+                boxShadow: "0 40px 88px rgba(0, 0, 0, 0.48)",
               }}
             >
               <OffthreadVideo
@@ -251,9 +247,9 @@ export const ColdStartScene: React.FC = () => {
 
             <div
               style={{
-                marginTop: 16,
+                marginTop: 32,
                 textAlign: "center",
-                fontSize: 18,
+                fontSize: 36,
                 fontWeight: 600,
                 color: rustDone ? "#4ADE80" : "rgba(241, 245, 249, 0.88)",
               }}
@@ -263,17 +259,16 @@ export const ColdStartScene: React.FC = () => {
           </div>
         </div>
 
-        {/* Clean footer pill */}
         <div
           style={{
-            marginTop: 34,
+            marginTop: 68,
             opacity: footerOpacity,
             backgroundColor: "rgba(15, 17, 23, 0.82)",
-            backdropFilter: "blur(16px)",
-            border: "1px solid rgba(255, 255, 255, 0.12)",
+            backdropFilter: "blur(32px)",
+            border: "2px solid rgba(255, 255, 255, 0.12)",
             borderRadius: 999,
-            padding: "10px 24px",
-            fontSize: 19,
+            padding: "20px 48px",
+            fontSize: 38,
             fontWeight: 500,
             color: "rgba(248, 250, 252, 0.94)",
             letterSpacing: "-0.01em",

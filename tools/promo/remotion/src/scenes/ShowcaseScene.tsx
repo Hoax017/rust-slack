@@ -14,9 +14,9 @@ const FONT_SANS =
   '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif';
 
 /**
- * Scene 2 (8.50s – 13.50s / 300 frames @ 60fps):
- * Full 100% uncropped macOS desktop showing fast_slack in crisp Screen Studio style.
- * Zero edges cut off; full menu bar, complete window, complete Dock all cleanly visible.
+ * Scene 2 (8.00s – 12.50s / 270 frames @ 60fps, True 4K 3840x2160):
+ * Full 100% uncropped Retina macOS desktop showing Rust Slack with Neevash & Deven's X avatars,
+ * inline Activity Monitor image attachment, and Slack-style "A huddle happened" card.
  */
 export const ShowcaseScene: React.FC = () => {
   const frame = useCurrentFrame();
@@ -31,24 +31,23 @@ export const ShowcaseScene: React.FC = () => {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
-  const fadeOut = interpolate(frame, [280, 300], [1, 0], {
+  const fadeOut = interpolate(frame, [250, 270], [1, 0], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
 
-  // Gentle organic scale from 0.985 -> 1.005 (whole frame scales uniformly, never clips!)
-  const subtleScale = interpolate(frame, [0, 300], [0.988, 1.006], {
+  const subtleScale = interpolate(frame, [0, 270], [0.99, 1.006], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
 
-  // Exact 1800 / 1169 = 1.5398 aspect ratio
-  const w = 1396;
-  const h = 906;
+  // Exact 1800:1169 aspect at native 4K
+  const w = 2792;
+  const h = 1812;
 
   return (
     <AbsoluteFill style={{ fontFamily: FONT_SANS, opacity: fadeIn * fadeOut }}>
-      <WallpaperBackdrop blurPx={14} dimOpacity={0.22} />
+      <WallpaperBackdrop blurPx={28} dimOpacity={0.22} />
 
       <AbsoluteFill
         style={{
@@ -56,24 +55,24 @@ export const ShowcaseScene: React.FC = () => {
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          gap: 24,
+          gap: 48,
         }}
       >
         <div
           style={{
             width: w,
             height: h,
-            borderRadius: 14,
+            borderRadius: 28,
             overflow: "hidden",
             backgroundColor: "#0d0f14",
-            border: "1px solid rgba(255, 255, 255, 0.15)",
-            boxShadow: "0 24px 56px rgba(0, 0, 0, 0.52)",
-            transform: `scale(${subtleScale}) translateY(${interpolate(enter, [0, 1], [12, 0])}px)`,
+            border: "2px solid rgba(255, 255, 255, 0.15)",
+            boxShadow: "0 48px 112px rgba(0, 0, 0, 0.52)",
+            transform: `scale(${subtleScale}) translateY(${interpolate(enter, [0, 1], [24, 0])}px)`,
           }}
         >
           <OffthreadVideo
             src={staticFile("rust_cold.mp4")}
-            startFrom={180} // 3.0s into raw clip — fully hydrated
+            startFrom={180} // 3.0s into clip — fully hydrated
             muted
             style={{
               width: "100%",
@@ -87,17 +86,17 @@ export const ShowcaseScene: React.FC = () => {
         <div
           style={{
             backgroundColor: "rgba(15, 17, 23, 0.82)",
-            backdropFilter: "blur(16px)",
-            border: "1px solid rgba(255, 255, 255, 0.12)",
+            backdropFilter: "blur(32px)",
+            border: "2px solid rgba(255, 255, 255, 0.12)",
             borderRadius: 999,
-            padding: "9px 24px",
-            fontSize: 18,
+            padding: "18px 48px",
+            fontSize: 36,
             fontWeight: 500,
             color: "rgba(248, 250, 252, 0.92)",
             letterSpacing: "-0.01em",
           }}
         >
-          Native Rust · GPUI Metal · 120fps scrolling
+          Rust Slack · GPUI Metal · 120fps scrolling
         </div>
       </AbsoluteFill>
     </AbsoluteFill>

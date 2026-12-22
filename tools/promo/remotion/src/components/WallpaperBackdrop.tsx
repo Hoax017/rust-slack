@@ -7,12 +7,12 @@ interface WallpaperBackdropProps {
 }
 
 /**
- * Clean, grounded backdrop built directly from the user's real sunset desktop photo.
+ * Clean 4K backdrop using the user's real sunset desktop photo.
  * Zero neon glows, zero synthetic AI backdrops.
  */
 export const WallpaperBackdrop: React.FC<WallpaperBackdropProps> = ({
-  blurPx = 14,
-  dimOpacity = 0.28,
+  blurPx = 28,
+  dimOpacity = 0.26,
 }) => {
   return (
     <AbsoluteFill style={{ backgroundColor: "#0a0b10", overflow: "hidden" }}>
@@ -22,7 +22,7 @@ export const WallpaperBackdrop: React.FC<WallpaperBackdropProps> = ({
           width: "100%",
           height: "100%",
           objectFit: "cover",
-          transform: "scale(1.06)", // prevent blur edge bleed
+          transform: "scale(1.06)",
           filter: `blur(${blurPx}px) saturate(1.04)`,
         }}
       />
