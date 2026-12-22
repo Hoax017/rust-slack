@@ -15,3 +15,6 @@ Cargo.lock
 .vscode/
 *.swp
 *.swo
+
+# Rendered media artifacts (reproducible via tools/promo/build_promo.sh)
+docs/promo/*.mp4
