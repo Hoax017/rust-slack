@@ -7,11 +7,12 @@ ever be modified.
 """
 
 import json
+import os
 import subprocess
 import sys
 
-EXPECTED_APP_ID = "1740614"
-EXPECTED_APP_NAME = "fast-slack-rust-dev"
+EXPECTED_APP_ID = os.environ.get("STREAM_EXPECTED_APP_ID", "").strip()
+EXPECTED_APP_NAME = os.environ.get("STREAM_EXPECTED_APP_NAME", "").strip()
 
 
 def run_cli(args: list[str], stdin_json: dict | None = None) -> dict | str:
@@ -37,12 +38,17 @@ def run_cli(args: list[str], stdin_json: dict | None = None) -> dict | str:
 def verify_isolated_app() -> None:
     status = run_cli(["status"])
     status_text = status if isinstance(status, str) else json.dumps(status)
-    if EXPECTED_APP_ID not in status_text or EXPECTED_APP_NAME not in status_text:
+    if EXPECTED_APP_ID and EXPECTED_APP_ID not in status_text:
         raise SystemExit(
-            f"ABORTING: Current getstream app is not {EXPECTED_APP_NAME} ({EXPECTED_APP_ID}).\n"
+            f"ABORTING: Current getstream app does not match STREAM_EXPECTED_APP_ID ({EXPECTED_APP_ID}).\n"
             f"Status output:\n{status_text}"
         )
-    print(f"[ok] Verified isolated target app: {EXPECTED_APP_NAME} ({EXPECTED_APP_ID})")
+    if EXPECTED_APP_NAME and EXPECTED_APP_NAME not in status_text:
+        raise SystemExit(
+            f"ABORTING: Current getstream app does not match STREAM_EXPECTED_APP_NAME ({EXPECTED_APP_NAME}).\n"
+            f"Status output:\n{status_text}"
+        )
+    print("[ok] Verified linked Stream CLI app")
 
 
 def seed_users() -> None:

@@ -142,13 +142,15 @@ async fn run_backend_loop(
             return;
         }
     };
-    if let Some(app_id) = creds.app_id.as_deref()
-        && app_id != "1740614"
+    if let Ok(expected) = std::env::var("STREAM_EXPECTED_APP_ID")
+        && !expected.is_empty()
+        && let Some(app_id) = creds.app_id.as_deref()
+        && app_id != expected
     {
         warn!(
             app_id,
-            expected = "1740614",
-            "Loaded Stream credentials do not match isolated dev app_id 1740614"
+            expected,
+            "Loaded Stream credentials do not match STREAM_EXPECTED_APP_ID"
         );
     }
 

@@ -20,8 +20,8 @@ Cargo.lock
 __pycache__/
 *.pyc
 
-# Rendered media artifacts (reproducible via tools/promo/build_promo.sh)
-docs/promo/*.mp4
+# Rendered media artifacts (heavy videos/thumbnails kept local)
+docs/promo/
 
 # Remotion promo build dependencies & staged local media
 tools/promo/remotion/node_modules/
