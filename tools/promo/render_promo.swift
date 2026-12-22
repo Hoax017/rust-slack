@@ -255,7 +255,96 @@ func drawMacDock(_ ctx: CGContext, iconScale: Double, iconBounceY: Double, runni
     drawDockAppIcon(ctx, centers[5], cy, 56, 0x3F3F46, "⚙")
 }
 
-// MARK: - Authentic fast_slack Window Renderer (Matches GPUI 0.2.2 implementation!)
+// MARK: - Monochrome Vector Icon Helpers (Matches Slack IA4 slack-icons-v2 / fast_slack SVGs)
+func drawMonoIcon(_ ctx: CGContext, _ name: String, _ cx: Double, _ cy: Double, _ sz: Double, _ color: NSColor) {
+    ctx.saveGState()
+    ctx.setStrokeColor(color.cgColor)
+    ctx.setFillColor(color.cgColor)
+    ctx.setLineWidth(CGFloat(max(1.3, sz * 0.105)))
+    ctx.setLineCap(.round)
+    ctx.setLineJoin(.round)
+    let r = sz / 2.0
+    switch name {
+    case "search":
+        let cr = r * 0.62
+        let c = flipPoint(cx - r * 0.15, cy - r * 0.15)
+        ctx.addEllipse(in: CGRect(x: c.x - CGFloat(cr), y: c.y - CGFloat(cr), width: CGFloat(cr * 2), height: CGFloat(cr * 2)))
+        ctx.strokePath()
+        ctx.move(to: flipPoint(cx + r * 0.30, cy + r * 0.30))
+        ctx.addLine(to: flipPoint(cx + r * 0.80, cy + r * 0.80))
+        ctx.strokePath()
+    case "home":
+        ctx.move(to: flipPoint(cx - r * 0.82, cy - r * 0.05))
+        ctx.addLine(to: flipPoint(cx, cy - r * 0.78))
+        ctx.addLine(to: flipPoint(cx + r * 0.82, cy - r * 0.05))
+        ctx.strokePath()
+        ctx.move(to: flipPoint(cx - r * 0.58, cy - r * 0.15))
+        ctx.addLine(to: flipPoint(cx - r * 0.58, cy + r * 0.75))
+        ctx.addLine(to: flipPoint(cx + r * 0.58, cy + r * 0.75))
+        ctx.addLine(to: flipPoint(cx + r * 0.58, cy - r * 0.15))
+        ctx.strokePath()
+    case "dms":
+        let rect = flipRect(cx - r * 0.78, cy - r * 0.68, sz * 0.78, sz * 0.64)
+        let p = CGPath(roundedRect: rect, cornerWidth: CGFloat(r * 0.32), cornerHeight: CGFloat(r * 0.32), transform: nil)
+        ctx.addPath(p)
+        ctx.fillPath()
+        ctx.move(to: flipPoint(cx - r * 0.35, cy + r * 0.52))
+        ctx.addLine(to: flipPoint(cx - r * 0.68, cy + r * 0.82))
+        ctx.addLine(to: flipPoint(cx - r * 0.05, cy + r * 0.55))
+        ctx.fillPath()
+    case "bell":
+        ctx.move(to: flipPoint(cx - r * 0.68, cy + r * 0.45))
+        ctx.addLine(to: flipPoint(cx + r * 0.68, cy + r * 0.45))
+        ctx.strokePath()
+        let arcRect = flipRect(cx - r * 0.50, cy - r * 0.65, sz * 0.50, sz * 0.55)
+        ctx.addPath(CGPath(roundedRect: arcRect, cornerWidth: CGFloat(r * 0.48), cornerHeight: CGFloat(r * 0.48), transform: nil))
+        ctx.strokePath()
+        ctx.addEllipse(in: flipRect(cx - r * 0.15, cy + r * 0.58, r * 0.30, r * 0.24))
+        ctx.fillPath()
+    case "canvas":
+        let rect = flipRect(cx - r * 0.62, cy - r * 0.78, sz * 0.62, sz * 0.78)
+        ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil))
+        ctx.strokePath()
+        ctx.move(to: flipPoint(cx - r * 0.32, cy - r * 0.15)); ctx.addLine(to: flipPoint(cx + r * 0.32, cy - r * 0.15))
+        ctx.move(to: flipPoint(cx - r * 0.32, cy + r * 0.22)); ctx.addLine(to: flipPoint(cx + r * 0.16, cy + r * 0.22))
+        ctx.strokePath()
+    case "more":
+        for dx in [-r * 0.52, 0.0, r * 0.52] {
+            ctx.addEllipse(in: flipRect(cx + dx - 1.8, cy - 1.8, 3.6, 3.6))
+        }
+        ctx.fillPath()
+    case "headphones":
+        ctx.addArc(center: flipPoint(cx, cy + r * 0.08), radius: CGFloat(r * 0.68), startAngle: 0, endAngle: .pi, clockwise: false)
+        ctx.strokePath()
+        fillRounded(ctx, cx - r * 0.82, cy + r * 0.05, r * 0.36, r * 0.65, 2.5, color)
+        fillRounded(ctx, cx + r * 0.46, cy + r * 0.05, r * 0.36, r * 0.65, 2.5, color)
+    case "lock":
+        let body = flipRect(cx - r * 0.55, cy - r * 0.05, sz * 0.55, sz * 0.44)
+        ctx.addPath(CGPath(roundedRect: body, cornerWidth: 2, cornerHeight: 2, transform: nil))
+        ctx.strokePath()
+        ctx.addArc(center: flipPoint(cx, cy - r * 0.08), radius: CGFloat(r * 0.32), startAngle: 0, endAngle: .pi, clockwise: false)
+        ctx.strokePath()
+    case "clock":
+        ctx.addEllipse(in: flipRect(cx - r * 0.72, cy - r * 0.72, sz * 0.72, sz * 0.72))
+        ctx.strokePath()
+        ctx.move(to: flipPoint(cx, cy - r * 0.38)); ctx.addLine(to: flipPoint(cx, cy)); ctx.addLine(to: flipPoint(cx + r * 0.30, cy + r * 0.18))
+        ctx.strokePath()
+    case "send":
+        let p = CGMutablePath()
+        p.move(to: flipPoint(cx - r * 0.72, cy - r * 0.62))
+        p.addLine(to: flipPoint(cx + r * 0.80, cy))
+        p.addLine(to: flipPoint(cx - r * 0.72, cy + r * 0.62))
+        p.addLine(to: flipPoint(cx - r * 0.42, cy))
+        p.closeSubpath()
+        ctx.addPath(p)
+        ctx.fillPath()
+    default:
+        break
+    }
+    ctx.restoreGState()
+}
+
+// MARK: - Authentic fast_slack Window Renderer (Matches GPUI 0.2.2 IA4 implementation!)
 struct DemoMessage {
     let author: String
     let initials: String
@@ -305,79 +394,78 @@ func drawSlackWindow(_ ctx: CGContext, _ spec: WindowSpec, _ t: Double) {
 
     let x = spec.x, y = spec.y, w = spec.w, h = spec.h
 
-    // Outer window shadow + Aubergine frame
-    drawShadowBox(ctx, x, y, w, h, 14, hex(0x350D36), blur: 36, alpha: 0.62)
+    // Outer window shadow + Slack IA4 Deep Aubergine frame (#200D22)
+    drawShadowBox(ctx, x, y, w, h, 14, hex(0x200D22), blur: 36, alpha: 0.65)
 
     // Clip to rounded window
     let winPath = CGPath(roundedRect: flipRect(x, y, w, h), cornerWidth: 14, cornerHeight: 14, transform: nil)
     ctx.addPath(winPath)
     ctx.clip()
 
-    fillRounded(ctx, x, y, w, h, 14, hex(0x350D36))
+    fillRounded(ctx, x, y, w, h, 14, hex(0x200D22))
 
-    // --- 1. TOP BAR (42px) ---
-    let topH = 42.0
-    // Traffic lights
-    fillRounded(ctx, x + 16, y + 15, 12, 12, 6, hex(0xFF5F56))
-    fillRounded(ctx, x + 36, y + 15, 12, 12, 6, hex(0xFFBD2E))
-    fillRounded(ctx, x + 56, y + 15, 12, 12, 6, hex(0x27C93F))
+    // --- 1. TOP BAR (40px, Slack IA4 layout) ---
+    let topH = 40.0
+    // Traffic lights (exact Slack 4.53 position {14, 11})
+    fillRounded(ctx, x + 14, y + 14, 12, 12, 6, hex(0xFF5F56))
+    fillRounded(ctx, x + 34, y + 14, 12, 12, 6, hex(0xFFBD2E))
+    fillRounded(ctx, x + 54, y + 14, 12, 12, 6, hex(0x27C93F))
 
-    drawText("←   →", x + 84, y + 12, size: 13.5, weight: .medium, color: hex(0xFFFFFF, 0.7))
-
-    // Search bar
-    let searchW = spec.compact ? min(280.0, w * 0.34) : 420.0
+    // Search bar (centered responsive IA4 style: text left, monochrome magnifier right)
+    let searchW = spec.compact ? min(320.0, w * 0.40) : 520.0
     let searchX = x + (w - searchW) / 2.0
-    fillRounded(ctx, searchX, y + 8, searchW, 26, 6, hex(0xFFFFFF, 0.14))
-    strokeRounded(ctx, searchX, y + 8, searchW, 26, 6, 1, hex(0xFFFFFF, 0.12))
-    drawText("🔍  Search Stream HQ", searchX + 12, y + 13, size: 12.5, weight: .regular, color: hex(0xFFFFFF, 0.85))
-    drawText("⌘K", searchX + searchW - 12, y + 13, size: 11.5, weight: .medium, color: hex(0xFFFFFF, 0.6), align: .right)
+    // History arrows + clock immediately to left of search bar (matching Slack Desktop)
+    drawText("←   →", searchX - 78, y + 11, size: 13.5, weight: .medium, color: hex(0xFFFFFF, 0.72))
+    drawMonoIcon(ctx, "clock", searchX - 18, y + 20, 14, hex(0xFFFFFF, 0.72))
 
-    // Right status badges: Stream WSS + Profile chip
-    let chipW = 78.0
-    let chipX = x + w - chipW - 12
-    fillRounded(ctx, chipX, y + 9, chipW, 24, 6, hex(0xFFFFFF, 0.16))
-    drawText("@\(spec.profileHandle)", chipX + chipW / 2.0, y + 14, size: 12, weight: .semibold, color: .white, align: .center)
+    fillRounded(ctx, searchX, y + 6, searchW, 28, 6, hex(0xFFFFFF, 0.16))
+    strokeRounded(ctx, searchX, y + 6, searchW, 28, 6, 1, hex(0xFFFFFF, 0.10))
+    drawText("Search Stream HQ", searchX + 12, y + 12, size: 12.5, weight: .regular, color: hex(0xFFFFFF, 0.86))
+    drawMonoIcon(ctx, "search", searchX + searchW - 18, y + 20, 14, hex(0xFFFFFF, 0.82))
 
-    let wssW = 104.0
-    let wssX = chipX - wssW - 8
-    fillRounded(ctx, wssX, y + 9, wssW, 24, 6, hex(0xFFFFFF, 0.12))
-    fillRounded(ctx, wssX + 10, y + 17.5, 7, 7, 3.5, hex(0x2BAC76))
-    drawText("Stream WSS", wssX + 23, y + 14, size: 11.5, weight: .medium, color: hex(0xFFFFFF, 0.92))
+    // Clean subtle right status cluster: live WSS dot + Help `?`
+    let helpX = x + w - 26
+    drawText("?", helpX, y + 11, size: 14, weight: .semibold, color: hex(0xFFFFFF, 0.72), align: .center)
+    fillRounded(ctx, helpX - 30, y + 16, 8, 8, 4, hex(0x2BAC76))
 
-    // --- 2. FAR-LEFT WORKSPACE + APP SWITCHER RAIL (64px) ---
-    let railW = spec.compact ? 56.0 : 66.0
+    // --- 2. FAR-LEFT WORKSPACE + APP SWITCHER RAIL (70px, unified #200D22) ---
+    let railW = spec.compact ? 60.0 : 70.0
     let bodyY = y + topH
     let bodyH = h - topH
-    fillRounded(ctx, x, bodyY, railW, bodyH, 0, hex(0x3F0E40))
+    fillRounded(ctx, x, bodyY, railW, bodyH, 0, hex(0x200D22))
 
     let rx = x + railW / 2.0
-    // Workspace switcher icon "SH"
-    fillRounded(ctx, rx - 18, bodyY + 12, 36, 36, 9, hex(0x4A154B))
-    strokeRounded(ctx, rx - 18, bodyY + 12, 36, 36, 9, 2, hex(0xFFFFFF, 0.92))
-    drawText("SH", rx, bodyY + 21, size: 13.5, weight: .bold, color: .white, align: .center)
+    // Workspace switcher icon "SH" (subtle border when closed)
+    fillRounded(ctx, rx - 18, bodyY + 10, 36, 36, 8, hex(0x4A154B))
+    strokeRounded(ctx, rx - 18, bodyY + 10, 36, 36, 8, 1, hex(0xFFFFFF, 0.22))
+    drawText("SH", rx, bodyY + 19, size: 13.5, weight: .bold, color: .white, align: .center)
 
-    // Rail tabs
+    // IA4 Monochrome Vector Rail tabs
     let railItems: [(String, String, Bool)] = [
-        ("⌂", "Home", false),
-        ("💬", "DMs", true),
-        ("🔔", "Activity", false),
-        ("📄", "Canvas", false),
+        ("home", "Home", false),
+        ("dms", "DMs", true),
+        ("bell", "Activity", false),
+        ("canvas", "Files", false),
+        ("more", "More", false),
     ]
     for (idx, item) in railItems.enumerated() {
-        let iy = bodyY + 68 + Double(idx) * 62
+        let iy = bodyY + 62 + Double(idx) * 58
         if item.2 {
-            fillRounded(ctx, rx - 18, iy, 36, 36, 9, hex(0xFFFFFF, 0.20))
+            fillRounded(ctx, rx - 18, iy, 36, 36, 8, hex(0xFFFFFF, 0.20))
         }
-        drawText(item.0, rx, iy + 7, size: 16, color: .white, align: .center)
-        drawText(item.1, rx, iy + 39, size: 10, weight: item.2 ? .semibold : .regular, color: hex(0xFFFFFF, item.2 ? 0.98 : 0.7), align: .center)
+        drawMonoIcon(ctx, item.0, rx, iy + 18, 18, hex(0xFFFFFF, item.2 ? 1.0 : 0.72))
+        drawText(item.1, rx, iy + 39, size: 10.5, weight: item.2 ? .bold : .regular, color: hex(0xFFFFFF, item.2 ? 0.98 : 0.72), align: .center)
     }
 
-    // Bottom user avatar + green presence dot
-    let avY = y + h - 54
-    fillRounded(ctx, rx - 17, avY, 34, 34, 8, hex(spec.profileColor))
-    drawText(spec.profileInitials, rx, avY + 9, size: 12.5, weight: .bold, color: .white, align: .center)
-    fillRounded(ctx, rx + 9, avY + 25, 11, 11, 5.5, hex(0x2BAC76))
-    strokeRounded(ctx, rx + 9, avY + 25, 11, 11, 5.5, 2, hex(0x3F0E40))
+    // Bottom circular + & user avatar + green presence dot
+    let avY = y + h - 50
+    fillRounded(ctx, rx - 17, avY - 48, 34, 34, 17, hex(0xFFFFFF, 0.12))
+    drawText("+", rx, avY - 43, size: 19, weight: .regular, color: hex(0xFFFFFF, 0.9), align: .center)
+
+    fillRounded(ctx, rx - 18, avY, 36, 36, 8, hex(spec.profileColor))
+    drawText(spec.profileInitials, rx, avY + 10, size: 12.5, weight: .bold, color: .white, align: .center)
+    fillRounded(ctx, rx + 9, avY + 26, 12, 12, 6, hex(0x2BAC76))
+    strokeRounded(ctx, rx + 9, avY + 26, 12, 12, 6, 2, hex(0x200D22))
 
     // --- 3. INNER ROUNDED CONTAINER ---
     let innerX = x + railW
@@ -390,50 +478,48 @@ func drawSlackWindow(_ ctx: CGContext, _ spec: WindowSpec, _ t: Double) {
     ctx.addPath(innerPath)
     ctx.clip()
 
-    // --- 3A. CONVERSATION SIDEBAR ---
-    let sideW = spec.compact ? 198.0 : 244.0
-    fillRounded(ctx, innerX, innerY, sideW, innerH, 0, hex(0x19171D))
-    fillRounded(ctx, innerX + sideW - 1, innerY, 1, innerH, 0, hex(0x2C2933))
+    // --- 3A. CONVERSATION SIDEBAR (Slack IA4 plum-dark #19101C, tight 28px rows, #532756 active pill) ---
+    let sideW = spec.compact ? 204.0 : 254.0
+    fillRounded(ctx, innerX, innerY, sideW, innerH, 0, hex(0x19101C))
+    fillRounded(ctx, innerX + sideW - 1, innerY, 1, innerH, 0, hex(0xFFFFFF, 0.08))
 
-    // Workspace header
-    drawText("Stream HQ ▾", innerX + 16, innerY + 13, size: 15.5, weight: .bold, color: .white)
-    fillRounded(ctx, innerX + sideW - 40, innerY + 10, 28, 28, 7, hex(0xFFFFFF, 0.09))
-    drawText("✎", innerX + sideW - 26, innerY + 15, size: 13.5, color: .white, align: .center)
-    fillRounded(ctx, innerX, innerY + 48, sideW, 1, 0, hex(0x2C2933))
+    // Workspace header (49px, 17px Bold)
+    drawText("Stream HQ ▾", innerX + 16, innerY + 13, size: 16.5, weight: .bold, color: .white)
+    fillRounded(ctx, innerX + sideW - 38, innerY + 10, 28, 28, 6, hex(0xFFFFFF, 0.08))
+    drawText("✎", innerX + sideW - 24, innerY + 15, size: 13, color: hex(0xD5C7D7), align: .center)
+    fillRounded(ctx, innerX, innerY + 49, sideW, 1, 0, hex(0xFFFFFF, 0.08))
 
     var sy = innerY + 58
-    for (icon, title) in [("💬", "Threads"), ("🎧", "Huddles"), ("📄", "Canvases")] {
-        drawText("\(icon)  \(title)", innerX + 16, sy, size: 13, color: hex(0xCFC3CF))
+    for (icon, title) in [("dms", "Threads"), ("headphones", "Huddles"), ("canvas", "Canvases")] {
+        drawMonoIcon(ctx, icon, innerX + 22, sy + 9, 13, hex(0xA38FA6))
+        drawText(title, innerX + 36, sy + 1, size: 13.5, color: hex(0xD5C7D7))
+        sy += 27
+    }
+
+    sy += 8
+    drawText("▾  Channels", innerX + 14, sy, size: 12.5, weight: .medium, color: hex(0xA38FA6))
+    sy += 24
+    for (isPriv, chName) in [(false, "general"), (false, "engineering"), (false, "design"), (false, "random"), (true, "exec-sync"), (true, "project-nitro")] {
+        if isPriv {
+            drawMonoIcon(ctx, "lock", innerX + 22, sy + 9, 12, hex(0xA38FA6))
+        } else {
+            drawText("#", innerX + 18, sy, size: 14, weight: .medium, color: hex(0xA38FA6))
+        }
+        drawText(chName, innerX + 36, sy + 1, size: 13.5, color: hex(0xD5C7D7))
         sy += 26
     }
 
-    sy += 8
-    drawText("▾  Channels", innerX + 14, sy, size: 11.5, weight: .semibold, color: hex(0x9A8F9B))
-    sy += 22
-    for chName in ["general", "engineering", "design", "random"] {
-        drawText("#   \(chName)", innerX + 18, sy, size: 13, color: hex(0xCFC3CF))
-        sy += 25
-    }
+    sy += 10
+    drawText("▾  Direct messages", innerX + 14, sy, size: 12.5, weight: .medium, color: hex(0xA38FA6))
+    sy += 24
 
-    sy += 8
-    drawText("▾  Private Groups", innerX + 14, sy, size: 11.5, weight: .semibold, color: hex(0x9A8F9B))
-    sy += 22
-    for grp in ["exec-sync", "project-nitro"] {
-        drawText("🔒  \(grp)", innerX + 16, sy, size: 13, color: hex(0xCFC3CF))
-        sy += 25
-    }
-
-    sy += 8
-    drawText("▾  Direct messages", innerX + 14, sy, size: 11.5, weight: .semibold, color: hex(0x9A8F9B))
-    sy += 22
-
-    // Active DM row (highlighted Slack blue #1164A3!)
-    fillRounded(ctx, innerX + 8, sy - 4, sideW - 16, 28, 6, hex(0x1164A3))
+    // Active DM row (Slack IA4 Aubergine plum active pill #532756!)
+    fillRounded(ctx, innerX + 8, sy - 4, sideW - 16, 28, 6, hex(0x532756))
     fillRounded(ctx, innerX + 15, sy, 20, 20, 4, hex(spec.dmPeerColor))
     drawText(spec.dmPeerInitials, innerX + 25, sy + 4, size: 9.5, weight: .bold, color: .white, align: .center)
     fillRounded(ctx, innerX + 30, sy + 14, 7, 7, 3.5, hex(0x2BAC76))
-    drawText(spec.dmPeerName, innerX + 42, sy + 2, size: 13, weight: .semibold, color: .white)
-    sy += 30
+    drawText(spec.dmPeerName, innerX + 42, sy + 1.5, size: 13.5, weight: .semibold, color: .white)
+    sy += 29
 
     let otherDms: [(String, String, UInt32, Bool)] = [
         ("Claire Okafor", "CO", 0x2BAC76, true),
@@ -443,50 +529,74 @@ func drawSlackWindow(_ ctx: CGContext, _ spec: WindowSpec, _ t: Double) {
     for dm in otherDms {
         fillRounded(ctx, innerX + 15, sy, 20, 20, 4, hex(dm.2))
         drawText(dm.1, innerX + 25, sy + 4, size: 9.5, weight: .bold, color: .white, align: .center)
-        fillRounded(ctx, innerX + 30, sy + 14, 7, 7, 3.5, dm.3 ? hex(0x2BAC76) : hex(0x7C7E82))
-        drawText(dm.0, innerX + 42, sy + 2, size: 13, color: hex(0xCFC3CF))
-        sy += 28
+        if dm.3 {
+            fillRounded(ctx, innerX + 30, sy + 14, 7, 7, 3.5, hex(0x2BAC76))
+        } else {
+            // Hollow Slack offline ring!
+            fillRounded(ctx, innerX + 30, sy + 14, 7, 7, 3.5, hex(0x19101C))
+            strokeRounded(ctx, innerX + 30, sy + 14, 7, 7, 3.5, 1.2, hex(0xA38FA6))
+        }
+        drawText(dm.0, innerX + 42, sy + 1.5, size: 13.5, color: hex(0xD5C7D7))
+        sy += 27
     }
 
-    // Bottom subtle Huddle card teaser in sidebar
+    // Sleek dark-surface Slack Huddle footer card
     let hudY = innerY + innerH - 64
-    fillRounded(ctx, innerX + 10, hudY, sideW - 20, 52, 8, hex(0x14362A, 0.85))
-    strokeRounded(ctx, innerX + 10, hudY, sideW - 20, 52, 8, 1, hex(0x2BAC76, 0.65))
-    drawText("🎧  Huddles Ready", innerX + 20, hudY + 9, size: 12, weight: .bold, color: .white)
-    drawText("Stream Video Rust SFU", innerX + 20, hudY + 28, size: 10.5, color: hex(0x86EFAC))
+    fillRounded(ctx, innerX + 10, hudY, sideW - 20, 52, 8, hex(0x222529))
+    strokeRounded(ctx, innerX + 10, hudY, sideW - 20, 52, 8, 1, hex(0x383A3F))
+    fillRounded(ctx, innerX + 18, hudY + 12, 28, 28, 6, hex(0x2BAC76, 0.20))
+    drawMonoIcon(ctx, "headphones", innerX + 32, hudY + 26, 15, hex(0x2BAC76))
+    drawText("Huddles Ready", innerX + 54, hudY + 10, size: 12, weight: .bold, color: .white)
+    drawText("Stream Video SFU", innerX + 54, hudY + 28, size: 10.5, color: hex(0x2BAC76))
 
     // --- 3B. MAIN MESSAGE STAGE ---
-    let canvasW = spec.showCanvas ? 280.0 : 0.0
+    let canvasW = spec.showCanvas ? 286.0 : 0.0
     let stageX = innerX + sideW
     let stageW = innerW - sideW - canvasW
     fillRounded(ctx, stageX, innerY, stageW, innerH, 0, hex(0x1A1D21))
 
-    // Channel / DM Header (48px)
-    fillRounded(ctx, stageX, innerY + 48, stageW, 1, 0, hex(0x2B2D31))
-    fillRounded(ctx, stageX + 16, innerY + 12, 24, 24, 5, hex(spec.dmPeerColor))
-    drawText(spec.dmPeerInitials, stageX + 28, innerY + 17, size: 10.5, weight: .bold, color: .white, align: .center)
-    fillRounded(ctx, stageX + 34, innerY + 29, 8, 8, 4, hex(0x2BAC76))
-    drawText(spec.dmPeerName, stageX + 48, innerY + 14, size: 15, weight: .bold, color: hex(0xE8E9EA))
+    // Channel / DM Header (49px)
+    fillRounded(ctx, stageX + 18, innerY + 12, 24, 24, 5, hex(spec.dmPeerColor))
+    drawText(spec.dmPeerInitials, stageX + 30, innerY + 17, size: 10.5, weight: .bold, color: .white, align: .center)
+    fillRounded(ctx, stageX + 36, innerY + 29, 8, 8, 4, hex(0x2BAC76))
+    drawText(spec.dmPeerName, stageX + 50, innerY + 13, size: 16.5, weight: .bold, color: hex(0xECECED))
 
-    // Header right pills: Huddle + Canvas
-    let cvBtnW = 78.0
-    let cvBtnX = stageX + stageW - cvBtnW - 14
-    fillRounded(ctx, cvBtnX, innerY + 11, cvBtnW, 26, 6, spec.showCanvas ? hex(0x1D9BD1, 0.22) : hex(0x222529))
-    strokeRounded(ctx, cvBtnX, innerY + 11, cvBtnW, 26, 6, 1, spec.showCanvas ? hex(0x1D9BD1) : hex(0x383A3F))
-    drawText("📄 Canvas", cvBtnX + cvBtnW / 2.0, innerY + 16, size: 11.5, weight: .semibold, color: hex(0xD1D2D3), align: .center)
+    // Header right pills: Overlapping member avatars + Split [Huddle | ▾] pill
+    let hdBtnW = 94.0
+    let hdBtnX = stageX + stageW - hdBtnW - 16
+    fillRounded(ctx, hdBtnX, innerY + 11, hdBtnW, 27, 6, hex(0x1A1D21))
+    strokeRounded(ctx, hdBtnX, innerY + 11, hdBtnW, 27, 6, 1, hex(0x383A3F))
+    drawMonoIcon(ctx, "headphones", hdBtnX + 16, innerY + 24.5, 13, hex(0xABABAD))
+    drawText("Huddle", hdBtnX + 28, innerY + 16.5, size: 12, weight: .semibold, color: hex(0xD1D2D3))
+    fillRounded(ctx, hdBtnX + 74, innerY + 16, 1, 17, 0, hex(0x383A3F))
+    drawText("▾", hdBtnX + 84, innerY + 17, size: 10.5, color: hex(0xABABAD), align: .center)
 
-    let hdBtnW = 80.0
-    let hdBtnX = cvBtnX - hdBtnW - 8
-    fillRounded(ctx, hdBtnX, innerY + 11, hdBtnW, 26, 6, hex(0x222529))
-    strokeRounded(ctx, hdBtnX, innerY + 11, hdBtnW, 26, 6, 1, hex(0x383A3F))
-    drawText("🎧 Huddle", hdBtnX + hdBtnW / 2.0, innerY + 16, size: 11.5, weight: .semibold, color: hex(0xD1D2D3), align: .center)
+    // Overlapping avatar stack pill
+    let memW = 54.0
+    let memX = hdBtnX - memW - 8
+    strokeRounded(ctx, memX, innerY + 11, memW, 27, 6, 1, hex(0x383A3F))
+    fillRounded(ctx, memX + 6, innerY + 15, 19, 19, 4, hex(0x4A154B))
+    fillRounded(ctx, memX + 19, innerY + 15, 19, 19, 4, hex(0x1264A3))
+    strokeRounded(ctx, memX + 19, innerY + 15, 19, 19, 4, 1, hex(0x1A1D21))
+    drawText("2", memX + 43, innerY + 16.5, size: 12, weight: .medium, color: hex(0xABABAD))
 
-    // Date divider
-    let divY = innerY + 66
-    fillRounded(ctx, stageX + 20, divY + 10, stageW - 40, 1, 0, hex(0x2B2D31))
-    fillRounded(ctx, stageX + stageW / 2.0 - 38, divY, 76, 20, 10, hex(0x1A1D21))
-    strokeRounded(ctx, stageX + stageW / 2.0 - 38, divY, 76, 20, 10, 1, hex(0x383A3F))
-    drawText("Today", stageX + stageW / 2.0, divY + 3, size: 11, weight: .semibold, color: hex(0xABABAD), align: .center)
+    // Signature Slack IA4 36px Channel Tabs Bar (Messages | Canvas | Files | +)
+    let tabY = innerY + 49
+    fillRounded(ctx, stageX, tabY + 35, stageW, 1, 0, hex(0x2B2D31))
+    drawMonoIcon(ctx, "dms", stageX + 26, tabY + 18, 13, hex(0xECECED))
+    drawText("Messages", stageX + 38, tabY + 10, size: 12.5, weight: .semibold, color: hex(0xECECED))
+    fillRounded(ctx, stageX + 18, tabY + 33, 82, 2.5, 1, hex(0x1D9BD1))
+
+    drawMonoIcon(ctx, "canvas", stageX + 122, tabY + 18, 13, spec.showCanvas ? hex(0xECECED) : hex(0x9A9B9E))
+    drawText("Canvas", stageX + 134, tabY + 10, size: 12.5, weight: .medium, color: spec.showCanvas ? hex(0xECECED) : hex(0x9A9B9E))
+    drawText("+", stageX + 194, tabY + 9, size: 15, color: hex(0x9A9B9E))
+
+    // Flush Date divider (1px line meets the 28px pill flush!)
+    let divY = tabY + 50
+    fillRounded(ctx, stageX, divY + 13, stageW, 1, 0, hex(0x2B2D31))
+    fillRounded(ctx, stageX + stageW / 2.0 - 40, divY, 80, 26, 13, hex(0x1A1D21))
+    strokeRounded(ctx, stageX + stageW / 2.0 - 40, divY, 80, 26, 13, 1, hex(0x383A3F))
+    drawText("Today", stageX + stageW / 2.0, divY + 5.5, size: 12, weight: .semibold, color: hex(0xD1D2D3), align: .center)
 
     // Messages
     var my = divY + 34
@@ -536,35 +646,42 @@ func drawSlackWindow(_ ctx: CGContext, _ spec: WindowSpec, _ t: Double) {
         drawText(spec.typingLabel, stageX + 32, compY - 22, size: 12, weight: .medium, color: hex(0x9CA3AF))
     }
 
-    // Slack Composer Card
-    let compX = stageX + 16
-    let compW = stageW - 32
-    fillRounded(ctx, compX, compY, compW, compH, 10, hex(0x222529))
-    strokeRounded(ctx, compX, compY, compW, compH, 10, spec.composerFocused ? 1.4 : 1.0, spec.composerFocused ? hex(0x1D9BD1, 0.8) : hex(0x383A3F))
+    // Slack IA4 Composer Card (exact focus border + grouped toolbar + monochrome footer + Split Send Button)
+    let compX = stageX + 20
+    let compW = stageW - 40
+    fillRounded(ctx, compX, compY, compW, compH, 8, hex(0x222529))
+    strokeRounded(ctx, compX, compY, compW, compH, 8, 1.0, spec.composerFocused ? hex(0x818385) : hex(0x565856))
 
-    // Formatting toolbar
-    fillRounded(ctx, compX, compY + 32, compW, 1, 0, hex(0x2B2D31))
-    drawText("B    I    S    </>    • List", compX + 14, compY + 8, size: 12, weight: .semibold, color: hex(0x9A9C9F))
+    // Grouped formatting toolbar (subtle vertical hairlines, no heavy horizontal bar)
+    drawText("B   I   S", compX + 14, compY + 8, size: 12.5, weight: .semibold, color: hex(0xABABAD))
+    fillRounded(ctx, compX + 78, compY + 9, 1, 15, 0, hex(0x383A3F))
+    drawText("🔗   •   </>", compX + 90, compY + 8, size: 12, weight: .medium, color: hex(0xABABAD))
 
     // Composer text or placeholder + blinking caret
     if spec.composerText.isEmpty {
-        drawText("Message \(spec.dmPeerName)", compX + 14, compY + 42, size: 13.5, color: hex(0x7C7E82))
+        drawText("Message \(spec.dmPeerName)", compX + 14, compY + 41, size: 14, color: hex(0x9A9B9E))
         if spec.composerFocused && Int(t * 2.2) % 2 == 0 {
-            fillRounded(ctx, compX + 13, compY + 42, 2, 18, 1, hex(0x1D9BD1))
+            fillRounded(ctx, compX + 13, compY + 41, 1.5, 18, 1, hex(0x1D9BD1))
         }
     } else {
-        drawText(spec.composerText, compX + 14, compY + 41, size: 13.5, color: hex(0xF3F4F6), maxWidth: compW - 28)
+        drawText(spec.composerText, compX + 14, compY + 40, size: 14, color: hex(0xECECED), maxWidth: compW - 28)
     }
 
-    // Bottom composer bar: emojis + Send button
-    drawText("🚀  👍  🔥  🦀", compX + 14, compY + compH - 26, size: 13.5, color: .white)
+    // Bottom monochrome toolbar + Slack Split Send Button ([paper-plane | ▾])
+    fillRounded(ctx, compX + 12, compY + compH - 32, 24, 24, 12, hex(0xFFFFFF, 0.08))
+    drawText("+", compX + 24, compY + compH - 29.5, size: 15, color: hex(0xABABAD), align: .center)
+    drawText("Aa   ☺   @   |   /", compX + 46, compY + compH - 27, size: 12.5, color: hex(0x9A9B9E))
+
     let sendActive = !spec.composerText.isEmpty || spec.sendFlash > 0.05
-    let sendW = 76.0
+    let sendW = 56.0
     let sendX = compX + compW - sendW - 10
-    let sendY = compY + compH - 30
-    let sendBg = spec.sendFlash > 0.05 ? hex(0x22C55E) : (sendActive ? hex(0x007A5A) : hex(0x2B2D31))
-    fillRounded(ctx, sendX, sendY, sendW, 24, 6, sendBg)
-    drawText("Send ➤", sendX + sendW / 2.0, sendY + 4.5, size: 11.5, weight: .bold, color: sendActive ? .white : hex(0x7C7E82), align: .center)
+    let sendY = compY + compH - 32
+    if sendActive {
+        fillRounded(ctx, sendX, sendY, sendW, 26, 4, spec.sendFlash > 0.05 ? hex(0x22C55E) : hex(0x007A5A))
+    }
+    drawMonoIcon(ctx, "send", sendX + 16, sendY + 13, 13, sendActive ? .white : hex(0x616266))
+    fillRounded(ctx, sendX + 34, sendY + 5, 1, 16, 0, sendActive ? hex(0xFFFFFF, 0.25) : hex(0xFFFFFF, 0.08))
+    drawText("▾", sendX + 45, sendY + 6.5, size: 10, color: sendActive ? .white : hex(0x616266), align: .center)
 
     // --- 3C. OPTIONAL LIVE CANVAS RIGHT PANE ---
     if spec.showCanvas {
