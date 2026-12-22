@@ -12,7 +12,6 @@ impl SlackApp {
 
         let can_back = self.nav_cursor > 0;
         let can_fwd = self.nav_cursor + 1 < self.nav_history.len();
-        let disabled_icon = rgba(0xFFFFFF44).into();
 
         div()
             .h(px(40.0))
@@ -22,46 +21,21 @@ impl SlackApp {
             .flex()
             .items_center()
             .justify_between()
-            .pl(px(80.0)) // macOS traffic lights clearance
+            .pl(px(74.0)) // macOS traffic lights clearance
             .pr_3()
-            // Left spacer + Slack IA4 history cluster positioned right beside the search bar
+            // Left: Sidebar toggle right after traffic lights + history cluster beside search bar
             .child(
                 div()
-                    .w(px(248.0))
+                    .w(px(254.0))
                     .flex_none()
                     .flex()
                     .items_center()
-                    .justify_end()
-                    .gap_1()
+                    .justify_between()
                     .pr_2()
                     .child(
                         icon_btn(
-                            "nav-back",
-                            "icons/arrow-left.svg",
-                            26.0,
-                            16.0,
-                            6.0,
-                            if can_back { t.rail_text } else { disabled_icon },
-                            t.rail_hover_bg,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.navigate_back(cx))),
-                    )
-                    .child(
-                        icon_btn(
-                            "nav-fwd",
-                            "icons/arrow-right.svg",
-                            26.0,
-                            16.0,
-                            6.0,
-                            if can_fwd { t.rail_text } else { disabled_icon },
-                            t.rail_hover_bg,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.navigate_forward(cx))),
-                    )
-                    .child(
-                        icon_btn(
-                            "nav-history",
-                            "icons/clock.svg",
+                            "toggle-sidebar-icon",
+                            "icons/sidebar.svg",
                             26.0,
                             16.0,
                             6.0,
@@ -71,9 +45,61 @@ impl SlackApp {
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_quick_switcher(window, cx);
                         })),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                icon_btn(
+                                    "nav-back",
+                                    "icons/arrow-left.svg",
+                                    26.0,
+                                    16.0,
+                                    6.0,
+                                    if can_back {
+                                        t.rail_text
+                                    } else {
+                                        rgba(0xFFFFFF44).into()
+                                    },
+                                    t.rail_hover_bg,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| this.navigate_back(cx))),
+                            )
+                            .child(
+                                icon_btn(
+                                    "nav-fwd",
+                                    "icons/arrow-right.svg",
+                                    26.0,
+                                    16.0,
+                                    6.0,
+                                    if can_fwd {
+                                        t.rail_text
+                                    } else {
+                                        rgba(0xFFFFFF44).into()
+                                    },
+                                    t.rail_hover_bg,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| this.navigate_forward(cx))),
+                            )
+                            .child(
+                                icon_btn(
+                                    "nav-history",
+                                    "icons/clock.svg",
+                                    26.0,
+                                    16.0,
+                                    6.0,
+                                    t.rail_text_muted,
+                                    t.rail_hover_bg,
+                                )
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_quick_switcher(window, cx);
+                                })),
+                            ),
                     ),
             )
-            // Center: Slack IA4 responsive Search bar (text left, monochrome magnifier right)
+            // Center: Slack Desktop 4.53 Search bar (magnifier on LEFT, matching slack_live.png!)
             .child(
                 div()
                     .id("global-search-bar")
@@ -81,31 +107,31 @@ impl SlackApp {
                     .max_w(px(680.0))
                     .min_w(px(260.0))
                     .h(px(28.0))
-                    .px_3()
+                    .px_2p5()
                     .rounded(px(6.0))
-                    .bg(rgba(0xFFFFFF29))
+                    .bg(rgba(0xFFFFFF2E))
                     .border_1()
                     .border_color(rgba(0xFFFFFF14))
                     .flex()
                     .items_center()
-                    .justify_between()
+                    .gap_2()
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgba(0xFFFFFF36)))
+                    .hover(|s| s.bg(rgba(0xFFFFFF3B)))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_quick_switcher(window, cx);
                     }))
+                    .child(mono_icon("icons/search.svg", 14.0, rgba(0xFFFFFFCC)))
                     .child(
                         div()
                             .text_size(px(13.0))
-                            .text_color(rgba(0xFFFFFFDC))
+                            .text_color(rgba(0xFFFFFFE0))
                             .child(format!("Search {}", ws.name)),
-                    )
-                    .child(mono_icon("icons/search.svg", 15.0, rgba(0xFFFFFFCC))),
+                    ),
             )
-            // Right: Clean subtle cluster (live WSS dot, theme toggle, Help/? perf HUD toggle)
+            // Right: Subtle WSS status dot + Help `?` icon (exact Slack top-right placement)
             .child(
                 div()
-                    .w(px(248.0))
+                    .w(px(254.0))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -120,7 +146,7 @@ impl SlackApp {
                                 .bg(rgba(0x00000055))
                                 .text_size(px(11.0))
                                 .text_color(rgb(0x4ADE80))
-                                .child(format!("{avg_ms:.1}ms · {fps:.0}fps")),
+                                .child(format!("{:.1}ms · {:.0}fps", avg_ms, fps)),
                         )
                     })
                     .child(
@@ -132,27 +158,16 @@ impl SlackApp {
                             .items_center()
                             .justify_center()
                             .hover(|s| s.bg(t.rail_hover_bg))
-                            .child(div().size(px(8.0)).rounded_full().bg(if connected {
-                                t.presence_green
-                            } else {
-                                t.presence_away
-                            })),
-                    )
-                    .child(
-                        icon_btn(
-                            "toggle-theme",
-                            if t.is_dark {
-                                "icons/sun.svg"
-                            } else {
-                                "icons/moon.svg"
-                            },
-                            26.0,
-                            16.0,
-                            6.0,
-                            t.rail_text_muted,
-                            t.rail_hover_bg,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_theme(cx))),
+                            .child(
+                                div()
+                                    .size(px(8.0))
+                                    .rounded_full()
+                                    .bg(if connected {
+                                        t.presence_green
+                                    } else {
+                                        t.presence_away
+                                    }),
+                            ),
                     )
                     .child(
                         icon_btn(

@@ -94,6 +94,24 @@ impl SlackApp {
                                         )
                                         .bg(rgba(0xFFFFFF12)),
                                     )
+                                    .child(
+                                        div()
+                                            .id("comp-aa")
+                                            .h(px(26.0))
+                                            .px_1p5()
+                                            .rounded(px(4.0))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .text_size(px(13.0))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(t.text_secondary)
+                                            .border_b_1()
+                                            .border_color(t.text_muted)
+                                            .cursor_pointer()
+                                            .hover(|s| s.bg(t.surface_hover))
+                                            .child("Aa"),
+                                    )
                                     .child(self.composer_icon_btn(
                                         "comp-smile",
                                         "icons/smile.svg",

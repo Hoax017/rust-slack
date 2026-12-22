@@ -15,27 +15,43 @@ pub enum MdSpan {
 /// and multiline lines.
 pub fn render_markdown_body(text: &str, t: SlackTheme) -> impl IntoElement {
     div()
+        .w_full()
+        .min_w_0()
         .flex()
         .flex_col()
         .gap_0p5()
         .children(text.lines().map(|line| {
             let spans = parse_inline_spans(line);
-            div()
-                .flex()
-                .flex_wrap()
-                .items_baseline()
-                .text_size(px(15.0))
-                .line_height(px(22.0))
-                .text_color(t.text_primary)
-                .children(spans.into_iter().map(|span| -> AnyElement {
-                    match span {
-                        MdSpan::Text(s) => div().child(s).into_any_element(),
-                        MdSpan::Bold(s) => div()
+            if spans.len() == 1
+                && let MdSpan::Text(plain) = &spans[0]
+            {
+                return div()
+                    .w_full()
+                    .min_w_0()
+                    .text_size(px(15.0))
+                    .line_height(px(22.0))
+                    .text_color(t.text_primary)
+                    .child(plain.clone())
+                    .into_any_element();
+            }
+
+            let mut children: Vec<AnyElement> = Vec::with_capacity(spans.len());
+            for span in spans {
+                match span {
+                    MdSpan::Text(s) => {
+                        for chunk in s.split_inclusive(' ') {
+                            children.push(div().child(chunk.to_string()).into_any_element());
+                        }
+                    }
+                    MdSpan::Bold(s) => children.push(
+                        div()
                             .font_weight(FontWeight::BOLD)
                             .text_color(t.text_primary)
                             .child(s)
                             .into_any_element(),
-                        MdSpan::Code(s) => div()
+                    ),
+                    MdSpan::Code(s) => children.push(
+                        div()
                             .mx(px(2.0))
                             .px(px(5.0))
                             .py(px(0.5))
@@ -47,7 +63,9 @@ pub fn render_markdown_body(text: &str, t: SlackTheme) -> impl IntoElement {
                             .text_color(t.code_fg)
                             .child(s)
                             .into_any_element(),
-                        MdSpan::Mention(s) => div()
+                    ),
+                    MdSpan::Mention(s) => children.push(
+                        div()
                             .mx(px(1.0))
                             .px(px(4.0))
                             .rounded(px(4.0))
@@ -55,8 +73,21 @@ pub fn render_markdown_body(text: &str, t: SlackTheme) -> impl IntoElement {
                             .text_color(t.link_blue)
                             .child(s)
                             .into_any_element(),
-                    }
-                }))
+                    ),
+                }
+            }
+
+            div()
+                .w_full()
+                .min_w_0()
+                .flex()
+                .flex_wrap()
+                .items_baseline()
+                .text_size(px(15.0))
+                .line_height(px(22.0))
+                .text_color(t.text_primary)
+                .children(children)
+                .into_any_element()
         }))
 }
 

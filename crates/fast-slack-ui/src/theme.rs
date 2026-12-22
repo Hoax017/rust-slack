@@ -1,9 +1,26 @@
 use gpui::{Hsla, rgb, rgba};
 
-/// Faithful Slack IA4 Desktop color tokens (Dark Aubergine + Crisp Light).
-/// Audited directly against installed Slack Desktop 4.53.304.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThemePreset {
+    MidnightDark,
+    AubergineDark,
+    AubergineLight,
+}
+
+impl ThemePreset {
+    pub fn next(self) -> Self {
+        match self {
+            Self::MidnightDark => Self::AubergineDark,
+            Self::AubergineDark => Self::AubergineLight,
+            Self::AubergineLight => Self::MidnightDark,
+        }
+    }
+}
+
+/// Faithful Slack IA4 Desktop color tokens pixel-sampled from installed Slack Desktop 4.53.304.
 #[derive(Debug, Clone, Copy)]
 pub struct SlackTheme {
+    pub preset: ThemePreset,
     pub is_dark: bool,
     // Outer unified shell (top bar + far-left workspace/app rail)
     pub top_bar_bg: Hsla,
@@ -52,9 +69,69 @@ pub struct SlackTheme {
 }
 
 impl SlackTheme {
+    pub fn from_preset(preset: ThemePreset) -> Self {
+        match preset {
+            ThemePreset::MidnightDark => Self::midnight_dark(),
+            ThemePreset::AubergineDark => Self::aubergine_dark(),
+            ThemePreset::AubergineLight => Self::aubergine_light(),
+        }
+    }
+
+    /// Pixel-sampled from live Slack Desktop 4.53.304 (Midnight Indigo Dark theme).
+    pub fn midnight_dark() -> Self {
+        Self {
+            preset: ThemePreset::MidnightDark,
+            is_dark: true,
+            top_bar_bg: rgb(0x131E4F).into(),
+            rail_bg: rgb(0x0F1C52).into(),
+            rail_border: rgba(0xFFFFFF18).into(),
+            rail_active_bg: rgba(0xFFFFFF2E).into(),
+            rail_hover_bg: rgba(0xFFFFFF18).into(),
+            rail_text: rgb(0xFFFFFF).into(),
+            rail_text_muted: rgba(0xFFFFFFC4).into(),
+
+            sidebar_bg: rgb(0x131A38).into(),
+            sidebar_border: rgba(0xFFFFFF16).into(),
+            sidebar_hover: rgba(0xFFFFFF14).into(),
+            sidebar_active: rgb(0x3950A7).into(),
+            sidebar_text: rgb(0xC9D1EA).into(),
+            sidebar_text_active: rgb(0xFFFFFF).into(),
+            sidebar_text_muted: rgb(0x8E98BD).into(),
+
+            canvas_bg: rgb(0x1A1D21).into(),
+            surface_bg: rgb(0x222529).into(),
+            surface_hover: rgb(0x2A2D32).into(),
+            row_hover: rgb(0x222529).into(),
+            border: rgb(0x383A3F).into(),
+            border_subtle: rgb(0x2B2D31).into(),
+            composer_border: rgb(0x565856).into(),
+            composer_border_focused: rgb(0x818385).into(),
+            text_primary: rgb(0xD1D2D3).into(),
+            text_secondary: rgb(0xABABAD).into(),
+            text_muted: rgb(0x9A9B9E).into(),
+
+            link_blue: rgb(0x1D9BD1).into(),
+            mention_pill_bg: rgba(0x1D9BD129).into(),
+            presence_green: rgb(0x2BAC76).into(),
+            presence_away: rgb(0xE8912D).into(),
+            mention_red: rgb(0xCD2553).into(),
+            send_green: rgb(0x007A5A).into(),
+            send_green_hover: rgb(0x148567).into(),
+            reaction_bg: rgb(0x222529).into(),
+            reaction_active_bg: rgba(0x1D9BD12E).into(),
+            reaction_active_border: rgb(0x1D9BD1).into(),
+            huddle_card_bg: rgb(0x1B2347).into(),
+            huddle_card_border: rgb(0x3950A7).into(),
+            code_bg: rgb(0x222529).into(),
+            code_fg: rgb(0xE8912D).into(),
+            code_border: rgba(0xE8E8E822).into(),
+        }
+    }
+
     /// Slack IA4 Dark Aubergine (deep unified plum chrome + #1A1D21 canvas).
     pub fn aubergine_dark() -> Self {
         Self {
+            preset: ThemePreset::AubergineDark,
             is_dark: true,
             top_bar_bg: rgb(0x200D22).into(),
             rail_bg: rgb(0x200D22).into(),
@@ -105,6 +182,7 @@ impl SlackTheme {
     /// Slack IA4 Light Aubergine (#3F0E40 plum chrome + #FFFFFF canvas).
     pub fn aubergine_light() -> Self {
         Self {
+            preset: ThemePreset::AubergineLight,
             is_dark: false,
             top_bar_bg: rgb(0x350D36).into(),
             rail_bg: rgb(0x3F0E40).into(),

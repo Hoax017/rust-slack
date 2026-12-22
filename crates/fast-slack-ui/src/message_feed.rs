@@ -1,5 +1,5 @@
 use crate::app::{RightPane, SlackApp};
-use crate::components::{avatar_badge, icon_btn, mono_icon, v_divider};
+use crate::components::{avatar_badge, icon_btn, mono_icon};
 use crate::markdown::render_markdown_body;
 use fast_slack_core::{ChannelKind, SlackChannel, SlackMessage, reaction_emoji};
 use gpui::{Context, FontWeight, SharedString, Window, div, prelude::*, px, rgb, rgba};
@@ -124,37 +124,7 @@ impl SlackApp {
                     .items_center()
                     .gap_2()
                     .min_w_0()
-                    .child(match ch {
-                        Some(c) => match c.kind {
-                            ChannelKind::Public => {
-                                mono_icon("icons/hash.svg", 17.0, t.text_primary).into_any_element()
-                            }
-                            ChannelKind::Private => {
-                                mono_icon("icons/lock.svg", 16.0, t.text_primary).into_any_element()
-                            }
-                            ChannelKind::Dm => {
-                                let peer = c
-                                    .dm_peer_id(&self.current_user_id)
-                                    .and_then(|pid| self.users.get(pid));
-                                let col = peer.map(|u| u.avatar_color).unwrap_or(0x1264A3);
-                                let init = peer
-                                    .map(|u| u.initials.clone())
-                                    .unwrap_or_else(|| "DM".into());
-                                avatar_badge(init, col, 24.0, 5.0, 10.0).into_any_element()
-                            }
-                        },
-                        None => div().into_any_element(),
-                    })
-                    .child(
-                        div()
-                            .text_size(px(18.0))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(t.text_primary)
-                            .child(match ch {
-                                Some(c) => c.name.clone(),
-                                None => "Loading…".into(),
-                            }),
-                    )
+                    // Star toggle on the FAR LEFT before title (exact match to Slack 4.53!)
                     .when_some(ch, |d, c| {
                         d.child(
                             icon_btn(
@@ -165,7 +135,7 @@ impl SlackApp {
                                     "icons/star.svg"
                                 },
                                 24.0,
-                                14.0,
+                                15.0,
                                 4.0,
                                 if c.starred {
                                     rgb(0xECB22E).into()
@@ -179,7 +149,31 @@ impl SlackApp {
                             })),
                         )
                     })
-                    .when_some(ch.filter(|c| !c.topic.is_empty()), |d, c| {
+                    .child(match ch {
+                        Some(c) => match c.kind {
+                            ChannelKind::Public => {
+                                mono_icon("icons/hash.svg", 16.0, t.text_primary).into_any_element()
+                            }
+                            ChannelKind::Private => {
+                                mono_icon("icons/lock.svg", 15.0, t.text_primary).into_any_element()
+                            }
+                            ChannelKind::Dm => div().into_any_element(),
+                        },
+                        None => div().into_any_element(),
+                    })
+                    .child(
+                        div()
+                            .text_size(px(18.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(t.text_primary)
+                            .child(match ch {
+                                Some(c) => c.name.clone(),
+                                None => "Loading…".into(),
+                            }),
+                    )
+                    .when_some(
+                        ch.filter(|c| !c.topic.is_empty() && c.kind != ChannelKind::Dm),
+                        |d, c| {
                         d.child(
                             div()
                                 .ml_1()
@@ -190,7 +184,7 @@ impl SlackApp {
                         )
                     }),
             )
-            // Right: Overlapping member avatar stack + Split [Huddle | ▾] pill + More icon
+            // Right: Clean borderless Slack 4.53 actions (overlapping avatars+count, 🎧 ▾, 🔔 ▾, 🔍, ⋮)
             .child(
                 div()
                     .flex()
@@ -200,18 +194,18 @@ impl SlackApp {
                         d.child(
                             div()
                                 .h(px(28.0))
-                                .px_2()
+                                .px_1p5()
                                 .rounded(px(6.0))
-                                .border_1()
-                                .border_color(t.border)
+                                .hover(|s| s.bg(t.surface_hover))
                                 .flex()
                                 .items_center()
                                 .gap_1p5()
+                                .cursor_pointer()
                                 .child(div().flex().items_center().children(
                                     member_avatars.into_iter().enumerate().map(
                                         |(idx, (init, col))| {
-                                            avatar_badge(init, col, 20.0, 4.0, 9.0)
-                                                .when(idx > 0, |x| x.ml(px(-5.0)))
+                                            avatar_badge(init, col, 22.0, 5.0, 9.0)
+                                                .when(idx > 0, |x| x.ml(px(-4.0)))
                                                 .border_1()
                                                 .border_color(t.canvas_bg)
                                         },
@@ -226,18 +220,13 @@ impl SlackApp {
                                 ),
                         )
                     })
-                    // Split Huddle pill: [🎧 Huddle | ▾]
+                    // Clean borderless Huddle [🎧 ▾] button (green tint when live)
                     .child(
                         div()
                             .id("header-huddle-btn")
                             .h(px(28.0))
+                            .px_2()
                             .rounded(px(6.0))
-                            .border_1()
-                            .border_color(if in_this_huddle {
-                                t.presence_green
-                            } else {
-                                t.border
-                            })
                             .bg(if in_this_huddle {
                                 rgba(0x2BAC7624)
                             } else {
@@ -245,44 +234,55 @@ impl SlackApp {
                             })
                             .flex()
                             .items_center()
+                            .gap_1()
                             .cursor_pointer()
                             .hover(|s| s.bg(t.surface_hover))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.toggle_huddle_for_active_channel(cx);
                             }))
-                            .child(
-                                div()
-                                    .px_2()
-                                    .flex()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(mono_icon(
-                                        "icons/headphones.svg",
-                                        15.0,
-                                        if in_this_huddle {
-                                            t.presence_green
-                                        } else {
-                                            t.text_secondary
-                                        },
-                                    ))
-                                    .child(
-                                        div()
-                                            .text_size(px(13.0))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(if in_this_huddle {
-                                                t.presence_green
-                                            } else {
-                                                t.text_primary
-                                            })
-                                            .child(if in_this_huddle { "Live" } else { "Huddle" }),
-                                    ),
-                            )
-                            .child(v_divider(t.border))
-                            .child(div().px_1p5().flex().items_center().child(mono_icon(
+                            .child(mono_icon(
+                                "icons/headphones.svg",
+                                16.0,
+                                if in_this_huddle {
+                                    t.presence_green
+                                } else {
+                                    t.text_secondary
+                                },
+                            ))
+                            .child(mono_icon(
                                 "icons/chevron-down.svg",
-                                12.0,
-                                t.text_secondary,
-                            ))),
+                                11.0,
+                                if in_this_huddle {
+                                    t.presence_green
+                                } else {
+                                    t.text_muted
+                                },
+                            )),
+                    )
+                    .child(
+                        icon_btn(
+                            "header-bell-btn",
+                            "icons/bell.svg",
+                            28.0,
+                            16.0,
+                            6.0,
+                            t.text_secondary,
+                            t.surface_hover,
+                        ),
+                    )
+                    .child(
+                        icon_btn(
+                            "header-search-btn",
+                            "icons/search.svg",
+                            28.0,
+                            15.0,
+                            6.0,
+                            t.text_secondary,
+                            t.surface_hover,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_quick_switcher(window, cx);
+                        })),
                     )
                     .child(
                         icon_btn(
@@ -316,7 +316,7 @@ impl SlackApp {
             .gap_4()
             .child(self.channel_tab_item(
                 "tab-messages",
-                "icons/dms.svg",
+                "icons/dms-filled.svg",
                 "Messages",
                 !canvas_tab_active,
                 cx,
@@ -340,7 +340,7 @@ impl SlackApp {
             .child(self.channel_tab_item(
                 "tab-files",
                 "icons/files.svg",
-                "Files",
+                "Files and links",
                 false,
                 cx,
                 |this, cx| {
@@ -513,7 +513,7 @@ impl SlackApp {
             .gap_1p5()
             .border_b_2()
             .border_color(if active {
-                t.link_blue
+                t.text_primary
             } else {
                 rgba(0x00000000).into()
             })
@@ -541,7 +541,7 @@ impl SlackApp {
             )
     }
 
-    /// Flush Slack date divider (1px line meets the 28px pill with zero gap).
+    /// Flush Slack date divider with chevron (`Today ▾`), exact match to Slack 4.53.
     fn render_date_divider(&self, label: &str) -> impl IntoElement {
         let t = self.theme;
         div()
@@ -553,17 +553,19 @@ impl SlackApp {
             .child(
                 div()
                     .h(px(28.0))
-                    .px_4()
+                    .px_3p5()
                     .rounded_full()
                     .bg(t.canvas_bg)
                     .border_1()
                     .border_color(t.border)
                     .flex()
                     .items_center()
+                    .gap_1()
                     .text_size(px(13.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(t.text_primary)
-                    .child(label.to_string()),
+                    .child(label.to_string())
+                    .child(mono_icon("icons/chevron-down.svg", 11.0, t.text_muted)),
             )
             .child(div().flex_1().h(px(1.0)).bg(t.border_subtle))
     }

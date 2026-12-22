@@ -146,9 +146,50 @@ impl SlackApp {
                     .py_2()
                     .flex()
                     .flex_col()
-                    // Quick links
+                    // Inline "Find a conversation..." bar (matches Slack Desktop 4.53)
                     .when(!show_only_dms, |d| {
-                        d.child(self.sidebar_quick_link(
+                        d.child(
+                            div()
+                                .id("sidebar-find-conv")
+                                .mx_3()
+                                .mt_1()
+                                .mb_2p5()
+                                .h(px(30.0))
+                                .px_2p5()
+                                .rounded(px(6.0))
+                                .bg(rgba(0x00000028))
+                                .border_1()
+                                .border_color(rgba(0xFFFFFF1C))
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .cursor_pointer()
+                                .hover(|s| s.border_color(rgba(0xFFFFFF33)))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_quick_switcher(window, cx);
+                                }))
+                                .child(mono_icon("icons/search.svg", 13.0, t.sidebar_text_muted))
+                                .child(
+                                    div()
+                                        .text_size(px(13.0))
+                                        .text_color(t.sidebar_text_muted)
+                                        .child("Find a conversation…"),
+                                ),
+                        )
+                        // Quick links (matching Slack Desktop 4.53 order + divider)
+                        .child(self.sidebar_quick_link(
+                            "ql-unreads",
+                            "icons/unread.svg",
+                            "Unread messages",
+                            cx,
+                            |this, cx| {
+                                if let Some(ch) = this.channels.iter().find(|c| c.unread_count > 0) {
+                                    let cid = ch.id.clone();
+                                    this.select_channel(cid, cx);
+                                }
+                            },
+                        ))
+                        .child(self.sidebar_quick_link(
                             "ql-threads",
                             "icons/reply.svg",
                             "Threads",
@@ -172,15 +213,31 @@ impl SlackApp {
                             },
                         ))
                         .child(self.sidebar_quick_link(
+                            "ql-drafts",
+                            "icons/send-draft.svg",
+                            "Drafts & sent",
+                            cx,
+                            |_this, _cx| {},
+                        ))
+                        .child(self.sidebar_quick_link(
                             "ql-canvases",
-                            "icons/canvas.svg",
-                            "Canvases",
+                            "icons/bookmark.svg",
+                            "Saved",
                             cx,
                             |this, cx| {
                                 this.toggle_canvas_pane(cx);
                             },
                         ))
-                        .child(div().h(px(10.0)))
+                        .child(self.sidebar_quick_link(
+                            "ql-dirs",
+                            "icons/directory.svg",
+                            "Directories",
+                            cx,
+                            |this, cx| {
+                                this.toggle_canvas_pane(cx);
+                            },
+                        ))
+                        .child(div().my_2().h(px(1.0)).w_full().bg(t.sidebar_border))
                     })
                     // Starred section
                     .when(!show_only_dms && !starred.is_empty(), |d| {
@@ -374,10 +431,12 @@ impl SlackApp {
             }))
             .child(
                 div()
+                    .flex_1()
                     .flex()
                     .items_center()
                     .gap_2()
                     .min_w_0()
+                    .pr_1p5()
                     .child(match ch.kind {
                         ChannelKind::Public => {
                             mono_icon("icons/hash.svg", 15.0, icon_color).into_any_element()
@@ -418,6 +477,9 @@ impl SlackApp {
                     })
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
                             .text_size(px(15.0))
                             .truncate()
                             .font_weight(if has_unread {
@@ -437,6 +499,7 @@ impl SlackApp {
             )
             .child(
                 div()
+                    .flex_none()
                     .flex()
                     .items_center()
                     .gap_1p5()

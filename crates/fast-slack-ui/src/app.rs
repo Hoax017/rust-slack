@@ -204,7 +204,7 @@ impl SlackApp {
         }
 
         Self {
-            theme: SlackTheme::aubergine_dark(),
+            theme: SlackTheme::midnight_dark(),
             backend,
             focus_handle,
             current_user_id: initial_user_id,
@@ -372,11 +372,7 @@ impl SlackApp {
     }
 
     pub fn toggle_theme(&mut self, cx: &mut Context<Self>) {
-        self.theme = if self.theme.is_dark {
-            SlackTheme::aubergine_light()
-        } else {
-            SlackTheme::aubergine_dark()
-        };
+        self.theme = SlackTheme::from_preset(self.theme.preset.next());
         let t = self.theme;
         for inp in [
             &self.composer_input,

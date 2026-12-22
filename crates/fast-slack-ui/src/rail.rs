@@ -113,17 +113,17 @@ impl SlackApp {
                             ),
                     ),
             )
-            // Bottom: Circular + button + 36x36 User Profile avatar with presence dot
+            // Bottom: Circular + button, Circular Theme (Moon/Sun) button, and 36x36 User Avatar
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap_3()
+                    .gap_2p5()
                     .child(
                         div()
                             .id("rail-add-btn")
-                            .size(px(36.0))
+                            .size(px(34.0))
                             .rounded_full()
                             .bg(rgba(0xFFFFFF1F))
                             .flex()
@@ -134,7 +134,31 @@ impl SlackApp {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.open_quick_switcher(window, cx);
                             }))
-                            .child(mono_icon("icons/plus.svg", 18.0, t.rail_text)),
+                            .child(mono_icon("icons/plus.svg", 17.0, t.rail_text)),
+                    )
+                    .child(
+                        div()
+                            .id("rail-theme-btn")
+                            .size(px(34.0))
+                            .rounded_full()
+                            .bg(rgba(0xFFFFFF18))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(rgba(0xFFFFFF2C)))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_theme(cx);
+                            }))
+                            .child(mono_icon(
+                                if t.is_dark {
+                                    "icons/moon.svg"
+                                } else {
+                                    "icons/sun.svg"
+                                },
+                                16.0,
+                                t.rail_text_muted,
+                            )),
                     )
                     .child(
                         avatar_badge(me.initials.clone(), me.avatar_color, 36.0, 8.0, 13.0)
