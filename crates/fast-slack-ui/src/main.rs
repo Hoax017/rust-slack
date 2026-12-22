@@ -1,4 +1,5 @@
 mod app;
+mod assets;
 mod message_feed;
 mod rail;
 mod right_pane;
@@ -8,6 +9,7 @@ mod theme;
 mod top_bar;
 
 use app::SlackApp;
+use assets::SlackAssets;
 use gpui::{
     App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, point, prelude::*, px,
     size,
@@ -47,11 +49,11 @@ fn main() {
 
     let title = format!("Slack — Stream HQ ({profile})");
 
-    Application::new().run(move |cx: &mut App| {
+    Application::new().with_assets(SlackAssets).run(move |cx: &mut App| {
         let win_size = if pos_override.is_some() {
-            size(px(680.0), px(820.0))
+            size(px(700.0), px(840.0))
         } else {
-            size(px(1340.0), px(860.0))
+            size(px(1380.0), px(880.0))
         };
         let bounds = match pos_override {
             Some((x, y)) => Bounds::new(point(px(x), px(y)), win_size),
@@ -65,7 +67,8 @@ fn main() {
                 titlebar: Some(TitlebarOptions {
                     title: Some(title.into()),
                     appears_transparent: true,
-                    traffic_light_position: Some(point(px(14.0), px(12.0))),
+                    // Exact Slack Desktop 4.53 macOS traffic light offset
+                    traffic_light_position: Some(point(px(14.0), px(11.0))),
                 }),
                 ..Default::default()
             },

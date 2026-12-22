@@ -1,6 +1,6 @@
 use gpui::{
-    ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent, SharedString,
-    Window, div, prelude::*, px,
+    ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, Hsla, KeyDownEvent, SharedString,
+    Window, div, prelude::*, px, rgb,
 };
 
 /// Event emitted by `SlackTextInput` when the user edits text or presses Enter.
@@ -11,25 +11,42 @@ pub enum TextInputEvent {
     Escape,
 }
 
-/// Lightweight, 100% pure-native GPUI text input with cursor navigation,
-/// clipboard copy/paste, Shift+Enter newlines, and zero per-frame allocations.
+/// Lightweight, 100% pure-native GPUI text input with theme-aware colors,
+/// cursor navigation, clipboard copy/paste, Shift+Enter newlines, and zero bloat.
 pub struct SlackTextInput {
     focus_handle: FocusHandle,
     value: String,
     cursor_byte: usize,
     placeholder: SharedString,
     multiline: bool,
+    text_color: Hsla,
+    placeholder_color: Hsla,
+    caret_color: Hsla,
 }
 
 impl SlackTextInput {
-    pub fn new(placeholder: impl Into<SharedString>, multiline: bool, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        placeholder: impl Into<SharedString>,
+        multiline: bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             focus_handle: cx.focus_handle(),
             value: String::new(),
             cursor_byte: 0,
             placeholder: placeholder.into(),
             multiline,
+            text_color: rgb(0xD1D2D3).into(),
+            placeholder_color: rgb(0x9A9B9E).into(),
+            caret_color: rgb(0x1D9BD1).into(),
         }
+    }
+
+    pub fn set_colors(&mut self, text: Hsla, placeholder: Hsla, caret: Hsla, cx: &mut Context<Self>) {
+        self.text_color = text;
+        self.placeholder_color = placeholder;
+        self.caret_color = caret;
+        cx.notify();
     }
 
     pub fn value(&self) -> &str {
@@ -60,11 +77,10 @@ impl SlackTextInput {
         self.insert_str(&format!("{prefix}text{suffix}"), cx);
     }
 
-    fn handle_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn handle_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
         let mods = &event.keystroke.modifiers;
 
-        // Cmd+V paste / Cmd+C copy / Cmd+A select-all-to-end
         if mods.platform {
             match key {
                 "v" => {
@@ -97,7 +113,7 @@ impl SlackTextInput {
                     cx.stop_propagation();
                     return;
                 }
-                _ => return, // let Cmd+K etc. bubble up to app!
+                _ => return,
             }
         }
 
@@ -177,8 +193,6 @@ impl SlackTextInput {
                 {
                     self.insert_str(ch, cx);
                     cx.stop_propagation();
-                } else {
-                    let _ = window;
                 }
             }
         }
@@ -201,6 +215,9 @@ impl Render for SlackTextInput {
         let after = self.value[self.cursor_byte.min(self.value.len())..].to_string();
         let is_empty = self.value.is_empty();
         let placeholder = self.placeholder.clone();
+        let text_col = self.text_color;
+        let ph_col = self.placeholder_color;
+        let caret_col = self.caret_color;
 
         div()
             .track_focus(&self.focus_handle)
@@ -213,22 +230,19 @@ impl Render for SlackTextInput {
             .flex()
             .items_center()
             .cursor_text()
-            .text_sm()
+            .text_size(px(15.0))
+            .line_height(px(22.0))
+            .text_color(text_col)
             .when(is_empty && !is_focused, |d| {
-                d.text_color(gpui::rgb(0x86888D)).child(placeholder.clone())
+                d.text_color(ph_col).child(placeholder.clone())
             })
             .when(is_empty && is_focused, |d| {
                 d.child(
                     div()
                         .flex()
                         .items_center()
-                        .child(div().w(px(1.5)).h(px(16.0)).bg(gpui::rgb(0xD1D2D3)))
-                        .child(
-                            div()
-                                .ml(px(2.0))
-                                .text_color(gpui::rgb(0x7C7E82))
-                                .child(placeholder),
-                        ),
+                        .child(div().w(px(1.5)).h(px(18.0)).bg(caret_col))
+                        .child(div().ml(px(2.0)).text_color(ph_col).child(placeholder)),
                 )
             })
             .when(!is_empty, |d| {
@@ -240,7 +254,7 @@ impl Render for SlackTextInput {
                         .w_full()
                         .child(before)
                         .when(is_focused, |c| {
-                            c.child(div().w(px(1.5)).h(px(16.0)).bg(gpui::rgb(0x1D9BD1)))
+                            c.child(div().w(px(1.5)).h(px(18.0)).bg(caret_col))
                         })
                         .child(after),
                 )

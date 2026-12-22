@@ -1,6 +1,6 @@
 use crate::app::{NavTab, RightPane, SlackApp};
 use fast_slack_core::{BackendCommand, ChannelKind, SlackChannel};
-use gpui::{Context, Focusable, SharedString, div, prelude::*, px, rgb, rgba};
+use gpui::{Context, Focusable, SharedString, div, prelude::*, px, rgb, rgba, svg};
 
 impl SlackApp {
     pub fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -15,15 +15,11 @@ impl SlackApp {
             .collect();
 
         let starred: Vec<&SlackChannel> = ws_channels.iter().copied().filter(|c| c.starred).collect();
-        let publics: Vec<&SlackChannel> = ws_channels
+        // Real Slack IA4 groups Public (#) and Private (lock) channels together under "Channels"
+        let channels_list: Vec<&SlackChannel> = ws_channels
             .iter()
             .copied()
-            .filter(|c| c.kind == ChannelKind::Public)
-            .collect();
-        let privates: Vec<&SlackChannel> = ws_channels
-            .iter()
-            .copied()
-            .filter(|c| c.kind == ChannelKind::Private)
+            .filter(|c| matches!(c.kind, ChannelKind::Public | ChannelKind::Private))
             .collect();
         let dms: Vec<&SlackChannel> = ws_channels
             .iter()
@@ -41,18 +37,10 @@ impl SlackApp {
         } else {
             Vec::new()
         };
-        let public_rows: Vec<_> = if !show_only_dms && self.channels_open {
-            publics
+        let channel_rows: Vec<_> = if !show_only_dms && self.channels_open {
+            channels_list
                 .iter()
-                .map(|c| self.channel_row("pub", c, cx).into_any_element())
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let private_rows: Vec<_> = if !show_only_dms && self.groups_open {
-            privates
-                .iter()
-                .map(|c| self.channel_row("grp", c, cx).into_any_element())
+                .map(|c| self.channel_row("ch", c, cx).into_any_element())
                 .collect()
         } else {
             Vec::new()
@@ -66,7 +54,7 @@ impl SlackApp {
         };
 
         div()
-            .w(px(254.0))
+            .w(px(260.0)) // Exact Slack IA4 sidebar default width
             .h_full()
             .flex_none()
             .bg(t.sidebar_bg)
@@ -75,10 +63,10 @@ impl SlackApp {
             .flex()
             .flex_col()
             .justify_between()
-            // Top workspace title bar
+            // Top workspace title bar (49px, 18px Bold title + Filter & Compose SVG buttons)
             .child(
                 div()
-                    .h(px(48.0))
+                    .h(px(49.0))
                     .flex_none()
                     .px_3()
                     .border_b_1()
@@ -91,10 +79,10 @@ impl SlackApp {
                             .id("sidebar-ws-title")
                             .flex()
                             .items_center()
-                            .gap_1p5()
+                            .gap_1()
                             .px_1p5()
                             .py_1()
-                            .rounded_md()
+                            .rounded(px(6.0))
                             .cursor_pointer()
                             .hover(|s| s.bg(t.sidebar_hover))
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -103,36 +91,72 @@ impl SlackApp {
                             }))
                             .child(
                                 div()
-                                    .text_base()
+                                    .text_size(px(18.0))
                                     .font_weight(gpui::FontWeight::BOLD)
                                     .text_color(t.sidebar_text_active)
                                     .child(ws.name.clone()),
                             )
-                            .child(div().text_xs().text_color(t.sidebar_text_muted).child("▾")),
+                            .child(
+                                svg()
+                                    .path("icons/chevron-down.svg")
+                                    .size(px(14.0))
+                                    .text_color(t.sidebar_text_muted),
+                            ),
                     )
                     .child(
                         div()
-                            .id("sidebar-compose-btn")
-                            .size(px(28.0))
-                            .rounded_md()
-                            .bg(rgba(0xFFFFFF12))
                             .flex()
                             .items_center()
-                            .justify_center()
-                            .text_sm()
-                            .text_color(t.sidebar_text_active)
-                            .cursor_pointer()
-                            .hover(|s| s.bg(t.sidebar_hover))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.quick_switcher_open = true;
-                                let fh = this.switcher_input.read(cx).focus_handle(cx);
-                                window.focus(&fh);
-                                cx.notify();
-                            }))
-                            .child("✎"),
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id("sidebar-filter-btn")
+                                    .size(px(30.0))
+                                    .rounded(px(6.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(t.sidebar_hover))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.quick_switcher_open = true;
+                                        let fh = this.switcher_input.read(cx).focus_handle(cx);
+                                        window.focus(&fh);
+                                        cx.notify();
+                                    }))
+                                    .child(
+                                        svg()
+                                            .path("icons/filter.svg")
+                                            .size(px(16.0))
+                                            .text_color(t.sidebar_text),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("sidebar-compose-btn")
+                                    .size(px(30.0))
+                                    .rounded(px(6.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(t.sidebar_hover))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.quick_switcher_open = true;
+                                        let fh = this.switcher_input.read(cx).focus_handle(cx);
+                                        window.focus(&fh);
+                                        cx.notify();
+                                    }))
+                                    .child(
+                                        svg()
+                                            .path("icons/compose.svg")
+                                            .size(px(16.0))
+                                            .text_color(t.sidebar_text),
+                                    ),
+                            ),
                     ),
             )
-            // Scrollable channel / group / DM list
+            // Scrollable channel / DM list with Slack's crisp 28px row density
             .child(
                 div()
                     .id("sidebar-scroll-area")
@@ -141,32 +165,48 @@ impl SlackApp {
                     .overflow_y_scroll()
                     .track_scroll(&self.sidebar_scroll)
                     .py_2()
-                    .px_2()
                     .flex()
                     .flex_col()
-                    .gap_1()
                     // Quick links
                     .when(!show_only_dms, |d| {
-                        d.child(self.sidebar_quick_link("ql-threads", "💬", "Threads", cx, |this, cx| {
-                            if let Some(ch) = this.active_channel()
-                                && let Some(msg) = ch.messages.iter().find(|m| m.reply_count > 0)
-                            {
-                                let mid = msg.id.clone();
-                                this.open_thread(mid, cx);
-                            }
-                        }))
-                        .child(self.sidebar_quick_link("ql-huddles", "🎧", "Huddles", cx, |this, cx| {
-                            this.toggle_huddle_for_active_channel(cx);
-                        }))
-                        .child(self.sidebar_quick_link("ql-canvases", "📄", "Canvases", cx, |this, cx| {
-                            this.right_pane = if this.right_pane == RightPane::Canvas {
-                                RightPane::None
-                            } else {
-                                RightPane::Canvas
-                            };
-                            cx.notify();
-                        }))
-                        .child(div().h(px(6.0)))
+                        d.child(self.sidebar_quick_link(
+                            "ql-threads",
+                            "icons/reply.svg",
+                            "Threads",
+                            cx,
+                            |this, cx| {
+                                if let Some(ch) = this.active_channel()
+                                    && let Some(msg) = ch.messages.iter().find(|m| m.reply_count > 0)
+                                {
+                                    let mid = msg.id.clone();
+                                    this.open_thread(mid, cx);
+                                }
+                            },
+                        ))
+                        .child(self.sidebar_quick_link(
+                            "ql-huddles",
+                            "icons/headphones.svg",
+                            "Huddles",
+                            cx,
+                            |this, cx| {
+                                this.toggle_huddle_for_active_channel(cx);
+                            },
+                        ))
+                        .child(self.sidebar_quick_link(
+                            "ql-canvases",
+                            "icons/canvas.svg",
+                            "Canvases",
+                            cx,
+                            |this, cx| {
+                                this.right_pane = if this.right_pane == RightPane::Canvas {
+                                    RightPane::None
+                                } else {
+                                    RightPane::Canvas
+                                };
+                                cx.notify();
+                            },
+                        ))
+                        .child(div().h(px(10.0)))
                     })
                     // Starred section
                     .when(!show_only_dms && !starred.is_empty(), |d| {
@@ -178,9 +218,9 @@ impl SlackApp {
                             |this| this.starred_open = !this.starred_open,
                         ))
                         .children(starred_rows)
-                        .child(div().h(px(6.0)))
+                        .child(div().h(px(10.0)))
                     })
-                    // Public Channels
+                    // Channels (public # + private lock unified like modern Slack)
                     .when(!show_only_dms, |d| {
                         d.child(self.section_header(
                             "sec-channels",
@@ -189,20 +229,50 @@ impl SlackApp {
                             cx,
                             |this| this.channels_open = !this.channels_open,
                         ))
-                        .children(public_rows)
-                        .child(div().h(px(6.0)))
-                    })
-                    // Private Groups
-                    .when(!show_only_dms && !privates.is_empty(), |d| {
-                        d.child(self.section_header(
-                            "sec-groups",
-                            "Private Groups",
-                            self.groups_open,
-                            cx,
-                            |this| this.groups_open = !this.groups_open,
-                        ))
-                        .children(private_rows)
-                        .child(div().h(px(6.0)))
+                        .children(channel_rows)
+                        .when(self.channels_open, |d| {
+                            d.child(
+                                div()
+                                    .id("add-channels-row")
+                                    .mx_2()
+                                    .px_2p5()
+                                    .h(px(28.0))
+                                    .rounded(px(6.0))
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(t.sidebar_hover))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.quick_switcher_open = true;
+                                        let fh = this.switcher_input.read(cx).focus_handle(cx);
+                                        window.focus(&fh);
+                                        cx.notify();
+                                    }))
+                                    .child(
+                                        div()
+                                            .size(px(18.0))
+                                            .rounded(px(4.0))
+                                            .bg(rgba(0xFFFFFF12))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .child(
+                                                svg()
+                                                    .path("icons/plus.svg")
+                                                    .size(px(12.0))
+                                                    .text_color(t.sidebar_text_muted),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(14.0))
+                                            .text_color(t.sidebar_text_muted)
+                                            .child("Add channels"),
+                                    ),
+                            )
+                        })
+                        .child(div().h(px(10.0)))
                     })
                     // Direct Messages
                     .child(self.section_header(
@@ -214,7 +284,7 @@ impl SlackApp {
                     ))
                     .children(dm_rows),
             )
-            // Pinned bottom Slack Huddle Mini-Bar (when active!)
+            // Pinned bottom Slack Huddle Mini-Bar (sleek dark surface with monochrome icon controls)
             .when_some(self.active_huddle.clone(), |d, huddle| {
                 d.child(self.render_sidebar_huddle_bar(huddle, cx))
             })
@@ -223,7 +293,7 @@ impl SlackApp {
     fn sidebar_quick_link(
         &self,
         id: &'static str,
-        icon: &'static str,
+        icon_path: &'static str,
         label: &'static str,
         cx: &mut Context<Self>,
         on_click: impl Fn(&mut SlackApp, &mut Context<Self>) + 'static,
@@ -231,18 +301,24 @@ impl SlackApp {
         let t = self.theme;
         div()
             .id(id)
-            .px_2()
-            .py_1()
-            .rounded_md()
+            .mx_2()
+            .px_2p5()
+            .h(px(28.0))
+            .rounded(px(6.0))
             .flex()
             .items_center()
             .gap_2()
-            .text_sm()
+            .text_size(px(15.0))
             .text_color(t.sidebar_text)
             .cursor_pointer()
             .hover(|s| s.bg(t.sidebar_hover))
             .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
-            .child(div().w(px(18.0)).text_center().child(icon))
+            .child(
+                svg()
+                    .path(icon_path)
+                    .size(px(16.0))
+                    .text_color(t.sidebar_text_muted),
+            )
             .child(label)
     }
 
@@ -257,14 +333,15 @@ impl SlackApp {
         let t = self.theme;
         div()
             .id(id)
+            .mx_2()
             .px_2()
-            .py_1()
-            .rounded_md()
+            .h(px(28.0))
+            .rounded(px(6.0))
             .flex()
             .items_center()
             .gap_1p5()
-            .text_xs()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_size(px(14.0))
+            .font_weight(gpui::FontWeight::MEDIUM)
             .text_color(t.sidebar_text_muted)
             .cursor_pointer()
             .hover(|s| s.bg(t.sidebar_hover).text_color(t.sidebar_text))
@@ -272,7 +349,16 @@ impl SlackApp {
                 toggle(this);
                 cx.notify();
             }))
-            .child(if open { "▾" } else { "▸" })
+            .child(
+                svg()
+                    .path(if open {
+                        "icons/chevron-down.svg"
+                    } else {
+                        "icons/chevron-right.svg"
+                    })
+                    .size(px(13.0))
+                    .text_color(t.sidebar_text_muted),
+            )
             .child(title)
     }
 
@@ -285,6 +371,8 @@ impl SlackApp {
         let t = self.theme;
         let is_active = ch.id == self.active_channel_id;
         let has_unread = ch.unread_count > 0 && !is_active;
+        // Slack shows red count pill on DMs/mentions; regular channels use bold white text only
+        let show_red_pill = has_unread && ch.kind == ChannelKind::Dm;
         let has_huddle = !ch.active_huddle_users.is_empty()
             || self
                 .active_huddle
@@ -298,9 +386,10 @@ impl SlackApp {
 
         div()
             .id(SharedString::from(format!("{ns}-{cid}")))
-            .px_2()
-            .py_1()
-            .rounded_md()
+            .mx_2()
+            .px_2p5()
+            .h(px(28.0))
+            .rounded(px(6.0))
             .flex()
             .items_center()
             .justify_between()
@@ -321,27 +410,23 @@ impl SlackApp {
                     .gap_2()
                     .min_w_0()
                     .child(match ch.kind {
-                        ChannelKind::Public => div()
-                            .w(px(18.0))
-                            .text_center()
-                            .text_sm()
-                            .text_color(if is_active {
+                        ChannelKind::Public => svg()
+                            .path("icons/hash.svg")
+                            .size(px(15.0))
+                            .text_color(if is_active || has_unread {
                                 t.sidebar_text_active
                             } else {
                                 t.sidebar_text_muted
                             })
-                            .child("#")
                             .into_any_element(),
-                        ChannelKind::Private => div()
-                            .w(px(18.0))
-                            .text_center()
-                            .text_xs()
-                            .text_color(if is_active {
+                        ChannelKind::Private => svg()
+                            .path("icons/lock.svg")
+                            .size(px(14.0))
+                            .text_color(if is_active || has_unread {
                                 t.sidebar_text_active
                             } else {
                                 t.sidebar_text_muted
                             })
-                            .child("🔒")
                             .into_any_element(),
                         ChannelKind::Dm => {
                             let color = peer_profile.map(|u| u.avatar_color).unwrap_or(0x1264A3);
@@ -352,39 +437,57 @@ impl SlackApp {
                             div()
                                 .relative()
                                 .size(px(20.0))
-                                .rounded_sm()
+                                .rounded(px(4.0))
                                 .bg(rgb(color))
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .text_xs()
+                                .text_size(px(10.0))
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .text_color(rgb(0xFFFFFF))
                                 .child(initials)
-                                .child(
+                                .child(if online {
+                                    // Solid green presence dot
                                     div()
                                         .absolute()
                                         .right(px(-2.0))
                                         .bottom(px(-2.0))
-                                        .size(px(7.0))
+                                        .size(px(8.0))
                                         .rounded_full()
-                                        .bg(if online {
-                                            t.presence_green
+                                        .bg(t.presence_green)
+                                        .border_1()
+                                        .border_color(if is_active {
+                                            t.sidebar_active
                                         } else {
-                                            t.text_muted
+                                            t.sidebar_bg
+                                        })
+                                } else {
+                                    // Authentic Slack hollow presence ring for offline/away
+                                    div()
+                                        .absolute()
+                                        .right(px(-2.0))
+                                        .bottom(px(-2.0))
+                                        .size(px(8.0))
+                                        .rounded_full()
+                                        .bg(if is_active {
+                                            t.sidebar_active
+                                        } else {
+                                            t.sidebar_bg
                                         })
                                         .border_1()
-                                        .border_color(t.sidebar_bg),
-                                )
+                                        .border_color(t.sidebar_text_muted)
+                                })
                                 .into_any_element()
                         }
                     })
                     .child(
                         div()
-                            .text_sm()
+                            .text_size(px(15.0))
                             .truncate()
-                            .font_weight(if is_active || has_unread {
-                                gpui::FontWeight::SEMIBOLD
+                            .font_weight(if has_unread {
+                                gpui::FontWeight::BOLD
+                            } else if is_active {
+                                gpui::FontWeight::MEDIUM
                             } else {
                                 gpui::FontWeight::NORMAL
                             })
@@ -400,18 +503,26 @@ impl SlackApp {
                 div()
                     .flex()
                     .items_center()
-                    .gap_1()
+                    .gap_1p5()
                     .when(has_huddle, |d| {
-                        d.child(div().text_xs().text_color(t.presence_green).child("🎧"))
+                        d.child(
+                            svg()
+                                .path("icons/headphones.svg")
+                                .size(px(14.0))
+                                .text_color(t.presence_green),
+                        )
                     })
-                    .when(has_unread, |d| {
+                    .when(show_red_pill, |d| {
                         d.child(
                             div()
-                                .px_1p5()
-                                .py_0p5()
+                                .h(px(18.0))
+                                .px(px(6.0))
                                 .rounded_full()
                                 .bg(t.mention_red)
-                                .text_xs()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_size(px(11.0))
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .text_color(rgb(0xFFFFFF))
                                 .child(ch.unread_count.to_string()),
@@ -442,125 +553,153 @@ impl SlackApp {
         div()
             .m_2()
             .p_2p5()
-            .rounded_lg()
+            .rounded(px(8.0))
             .bg(t.huddle_card_bg)
             .border_1()
             .border_color(t.huddle_card_border)
             .flex()
             .flex_col()
-            .gap_2()
+            .gap_2p5()
             .child(
                 div()
+                    .id("huddle-open-stage")
                     .flex()
                     .items_center()
                     .justify_between()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.right_pane = RightPane::Huddle;
+                        cx.notify();
+                    }))
                     .child(
                         div()
-                            .id("huddle-open-stage")
                             .flex()
                             .items_center()
-                            .gap_1p5()
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.right_pane = RightPane::Huddle;
-                                cx.notify();
-                            }))
-                            .child(div().text_sm().child("🎧"))
+                            .gap_2()
+                            .child(
+                                div()
+                                    .size(px(28.0))
+                                    .rounded(px(6.0))
+                                    .bg(rgba(0x2BAC762E))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        svg()
+                                            .path("icons/headphones.svg")
+                                            .size(px(15.0))
+                                            .text_color(t.presence_green),
+                                    ),
+                            )
                             .child(
                                 div()
                                     .flex()
                                     .flex_col()
                                     .child(
                                         div()
-                                            .text_xs()
+                                            .text_size(px(13.0))
                                             .font_weight(gpui::FontWeight::BOLD)
                                             .text_color(rgb(0xFFFFFF))
-                                            .child(format!("Huddle · {ch_name}")),
+                                            .child(ch_name),
                                     )
                                     .child(
                                         div()
-                                            .text_xs()
-                                            .text_color(rgb(0x86EFAC))
+                                            .text_size(px(11.0))
+                                            .text_color(t.presence_green)
                                             .child(format!(
-                                                "{} live · {}",
+                                                "{} in huddle · {}",
                                                 huddle.participants.len(),
                                                 if speaking { "Speaking" } else { "Stream SFU" }
                                             )),
                                     ),
                             ),
-                    )
-                    .child(
-                        div()
-                            .id("huddle-leave-mini")
-                            .px_2()
-                            .py_0p5()
-                            .rounded_md()
-                            .bg(t.mention_red)
-                            .text_xs()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(rgb(0xFFFFFF))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, _| {
-                                this.backend.send(BackendCommand::LeaveHuddle);
-                            }))
-                            .child("Leave"),
                     ),
             )
+            // Compact circular monochrome icon buttons matching real Slack huddle footer
             .child(
                 div()
                     .flex()
                     .items_center()
+                    .justify_between()
                     .gap_1p5()
-                    .child(self.huddle_mini_btn(
+                    .child(self.huddle_icon_btn(
                         "mini-mic",
-                        if huddle.mic_muted { "🔇 Muted" } else { "🎙 Mic" },
+                        if huddle.mic_muted {
+                            "icons/mic-off.svg"
+                        } else {
+                            "icons/mic.svg"
+                        },
                         huddle.mic_muted,
+                        false,
                         cx,
                         BackendCommand::ToggleHuddleMic,
                     ))
-                    .child(self.huddle_mini_btn(
+                    .child(self.huddle_icon_btn(
                         "mini-deaf",
-                        if huddle.deafened { "🔕 Deaf" } else { "🔊 Audio" },
+                        if huddle.deafened {
+                            "icons/volume-off.svg"
+                        } else {
+                            "icons/volume.svg"
+                        },
                         huddle.deafened,
+                        false,
                         cx,
                         BackendCommand::ToggleHuddleDeafen,
                     ))
-                    .child(self.huddle_mini_btn(
+                    .child(self.huddle_icon_btn(
                         "mini-cam",
-                        if huddle.camera_enabled { "📹 On" } else { "📷 Cam" },
+                        "icons/video.svg",
                         huddle.camera_enabled,
+                        false,
                         cx,
                         BackendCommand::ToggleHuddleCamera,
+                    ))
+                    .child(self.huddle_icon_btn(
+                        "huddle-leave-mini",
+                        "icons/phone-off.svg",
+                        false,
+                        true,
+                        cx,
+                        BackendCommand::LeaveHuddle,
                     )),
             )
     }
 
-    fn huddle_mini_btn(
+    fn huddle_icon_btn(
         &self,
         id: &'static str,
-        label: &'static str,
-        highlighted: bool,
+        icon_path: &'static str,
+        active: bool,
+        danger: bool,
         cx: &mut Context<Self>,
         cmd: BackendCommand,
     ) -> impl IntoElement {
         div()
             .id(id)
             .flex_1()
-            .py_1()
-            .rounded_md()
-            .bg(if highlighted {
+            .h(px(32.0))
+            .rounded(px(6.0))
+            .bg(if danger {
+                rgb(0xCD2553).into()
+            } else if active {
                 rgba(0xFFFFFF2E)
             } else {
-                rgba(0x00000038)
+                rgba(0xFFFFFF12)
             })
-            .hover(|s| s.bg(rgba(0xFFFFFF24)))
-            .text_xs()
-            .text_center()
-            .text_color(rgb(0xFFFFFF))
+            .hover(|s| {
+                s.bg(if danger {
+                    rgb(0xE01E5A).into()
+                } else {
+                    rgba(0xFFFFFF24)
+                })
+            })
+            .flex()
+            .items_center()
+            .justify_center()
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, _, _| {
                 this.backend.send(cmd.clone());
             }))
-            .child(label)
+            .child(svg().path(icon_path).size(px(15.0)).text_color(rgb(0xFFFFFF)))
     }
 }

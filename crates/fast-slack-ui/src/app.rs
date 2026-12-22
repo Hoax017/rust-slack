@@ -7,7 +7,7 @@ use fast_slack_core::{
 use fast_slack_huddle::HuddleSnapshot;
 use gpui::{
     Context, Entity, FocusHandle, Focusable, KeyDownEvent, ScrollHandle, SharedString, Window, div,
-    prelude::*, px, rgb, rgba,
+    prelude::*, px, rgb, rgba, svg,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
@@ -55,7 +55,6 @@ pub struct SlackApp {
     // Collapsible sidebar sections
     pub starred_open: bool,
     pub channels_open: bool,
-    pub groups_open: bool,
     pub dms_open: bool,
 
     // Right contextual split pane
@@ -226,7 +225,6 @@ impl SlackApp {
             show_perf_hud: bench_scroll,
             starred_open: true,
             channels_open: true,
-            groups_open: true,
             dms_open: true,
             right_pane: RightPane::None,
             users: HashMap::new(),
@@ -370,6 +368,26 @@ impl SlackApp {
             BackendUpdate::Error(err) => {
                 self.status_error = Some(err);
             }
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_theme(&mut self, cx: &mut Context<Self>) {
+        self.theme = if self.theme.is_dark {
+            SlackTheme::aubergine_light()
+        } else {
+            SlackTheme::aubergine_dark()
+        };
+        let t = self.theme;
+        for inp in [
+            &self.composer_input,
+            &self.thread_input,
+            &self.canvas_input,
+            &self.switcher_input,
+        ] {
+            inp.update(cx, |i, cx| {
+                i.set_colors(t.text_primary, t.text_muted, t.link_blue, cx);
+            });
         }
         cx.notify();
     }
@@ -732,7 +750,7 @@ impl SlackApp {
             .bg(rgba(0x00000099))
             .flex()
             .justify_center()
-            .pt(px(88.0))
+            .pt(px(84.0))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.quick_switcher_open = false;
                 cx.notify();
@@ -740,12 +758,12 @@ impl SlackApp {
             .child(
                 div()
                     .id("quick-switcher-dialog")
-                    .w(px(540.0))
-                    .max_h(px(420.0))
+                    .w(px(600.0))
+                    .max_h(px(460.0))
                     .bg(t.surface_bg)
                     .border_1()
                     .border_color(t.border)
-                    .rounded_xl()
+                    .rounded(px(12.0))
                     .shadow_lg()
                     .flex()
                     .flex_col()
@@ -753,42 +771,52 @@ impl SlackApp {
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(
                         div()
+                            .h(px(48.0))
                             .px_4()
-                            .py_3()
                             .border_b_1()
                             .border_color(t.border_subtle)
                             .flex()
                             .items_center()
-                            .gap_2()
-                            .child(div().text_sm().text_color(t.text_muted).child("🔍"))
-                            .child(self.switcher_input.clone())
+                            .gap_2p5()
+                            .child(svg().path("icons/search.svg").size(px(17.0)).text_color(t.text_muted))
+                            .child(div().flex_1().child(self.switcher_input.clone()))
                             .child(
                                 div()
-                                    .text_xs()
+                                    .text_size(px(11.0))
                                     .text_color(t.text_muted)
                                     .px_1p5()
                                     .py_0p5()
-                                    .rounded_sm()
+                                    .rounded(px(4.0))
                                     .bg(t.canvas_bg)
                                     .child("ESC"),
                             ),
                     )
                     .child(
                         div()
+                            .px_4()
+                            .pt_2p5()
+                            .pb_1()
+                            .text_size(px(11.0))
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_color(t.text_muted)
+                            .child("RECENT"),
+                    )
+                    .child(
+                        div()
                             .flex()
                             .flex_col()
-                            .py_2()
+                            .pb_2()
                             .children(matches.into_iter().map(|ch| {
                                 let cid = ch.id.clone();
-                                let prefix = match ch.kind {
-                                    ChannelKind::Public => "#",
-                                    ChannelKind::Private => "🔒",
-                                    ChannelKind::Dm => "@",
+                                let icon_path = match ch.kind {
+                                    ChannelKind::Public => "icons/hash.svg",
+                                    ChannelKind::Private => "icons/lock.svg",
+                                    ChannelKind::Dm => "icons/dms.svg",
                                 };
                                 div()
                                     .id(SharedString::from(format!("qs-{cid}")))
                                     .px_4()
-                                    .py_2()
+                                    .h(px(34.0))
                                     .flex()
                                     .items_center()
                                     .justify_between()
@@ -804,18 +832,41 @@ impl SlackApp {
                                             .flex()
                                             .items_center()
                                             .gap_2()
-                                            .text_sm()
-                                            .text_color(t.text_primary)
-                                            .child(prefix)
-                                            .child(ch.name.clone()),
+                                            .child(
+                                                svg()
+                                                    .path(icon_path)
+                                                    .size(px(15.0))
+                                                    .text_color(t.text_muted),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(14.0))
+                                                    .text_color(t.text_primary)
+                                                    .child(ch.name.clone()),
+                                            ),
                                     )
                                     .child(
                                         div()
-                                            .text_xs()
+                                            .text_size(px(12.0))
                                             .text_color(t.text_muted)
                                             .child(ch.workspace_id.clone()),
                                     )
                             })),
+                    )
+                    .child(
+                        div()
+                            .h(px(32.0))
+                            .px_4()
+                            .border_t_1()
+                            .border_color(t.border_subtle)
+                            .bg(t.canvas_bg)
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .text_size(px(11.0))
+                            .text_color(t.text_muted)
+                            .child("Jump to any channel, private group, or direct message")
+                            .child("↵ select · esc close"),
                     ),
             )
     }
@@ -869,7 +920,7 @@ impl Render for SlackApp {
                             // Conversation sidebar (channels, groups, DMs, huddle mini-bar)
                             .child(self.render_sidebar(cx))
                             // Center message stage + composer
-                            .child(self.render_message_stage(cx))
+                            .child(self.render_message_stage(window, cx))
                             // Optional right contextual pane (Thread / Canvas / Huddle Stage)
                             .when(self.right_pane != RightPane::None, |d| {
                                 d.child(self.render_right_pane(cx))

@@ -1,6 +1,6 @@
 use crate::app::{RightPane, SlackApp};
 use fast_slack_core::BackendCommand;
-use gpui::{Context, div, prelude::*, px, rgb, rgba};
+use gpui::{Context, div, prelude::*, px, rgb, rgba, svg};
 
 impl SlackApp {
     pub fn render_right_pane(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -13,7 +13,7 @@ impl SlackApp {
         };
 
         div()
-            .w(px(360.0))
+            .w(px(400.0)) // Slack Desktop right pane default width
             .h_full()
             .flex_none()
             .bg(t.canvas_bg)
@@ -21,10 +21,10 @@ impl SlackApp {
             .border_color(t.border_subtle)
             .flex()
             .flex_col()
-            // Right pane header
+            // Right pane header (49px matching main channel header)
             .child(
                 div()
-                    .h(px(48.0))
+                    .h(px(49.0))
                     .flex_none()
                     .px_4()
                     .border_b_1()
@@ -35,11 +35,11 @@ impl SlackApp {
                     .child(
                         div()
                             .flex()
-                            .items_center()
+                            .items_baseline()
                             .gap_2()
                             .child(
                                 div()
-                                    .text_base()
+                                    .text_size(px(17.0))
                                     .font_weight(gpui::FontWeight::BOLD)
                                     .text_color(t.text_primary)
                                     .child(title),
@@ -47,7 +47,7 @@ impl SlackApp {
                             .when_some(self.active_channel(), |d, c| {
                                 d.child(
                                     div()
-                                        .text_xs()
+                                        .text_size(px(13.0))
                                         .text_color(t.text_muted)
                                         .child(format!("#{}", c.name)),
                                 )
@@ -56,20 +56,18 @@ impl SlackApp {
                     .child(
                         div()
                             .id("right-pane-close")
-                            .size(px(26.0))
-                            .rounded_md()
+                            .size(px(28.0))
+                            .rounded(px(6.0))
                             .flex()
                             .items_center()
                             .justify_center()
-                            .text_sm()
-                            .text_color(t.text_secondary)
                             .cursor_pointer()
                             .hover(|s| s.bg(t.surface_hover))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.right_pane = RightPane::None;
                                 cx.notify();
                             }))
-                            .child("✕"),
+                            .child(svg().path("icons/close.svg").size(px(16.0)).text_color(t.text_secondary)),
                     ),
             )
             // Contextual body
@@ -91,10 +89,15 @@ impl SlackApp {
             .and_then(|c| c.threads.get(parent_id))
             .cloned()
             .unwrap_or_default();
+        let thread_non_empty = !self.thread_input.read(cx).value().trim().is_empty();
 
+        // Compact grouping for consecutive replies by the same author
         let mut reply_rows = Vec::with_capacity(replies.len());
+        let mut prev_author = String::new();
         for r in &replies {
-            reply_rows.push(self.render_message_row(r, false, cx).into_any_element());
+            let compact = r.user_id == prev_author;
+            prev_author = r.user_id.clone();
+            reply_rows.push(self.render_message_row(r, compact, cx).into_any_element());
         }
 
         div()
@@ -112,54 +115,63 @@ impl SlackApp {
                     .py_3()
                     .flex()
                     .flex_col()
-                    .gap_2()
                     .when_some(parent_msg, |d, p| {
-                        d.child(self.render_message_row(p, false, cx))
-                            .child(
-                                div()
-                                    .px_5()
-                                    .py_1()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(t.text_muted)
-                                            .child(format!("{} replies", replies.len())),
-                                    )
-                                    .child(div().flex_1().h(px(1.0)).bg(t.border_subtle)),
-                            )
+                        d.child(self.render_message_row(p, false, cx)).child(
+                            div()
+                                .px_5()
+                                .py_2()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .text_size(px(13.0))
+                                        .text_color(t.text_muted)
+                                        .child(format!("{} replies", replies.len())),
+                                )
+                                .child(div().flex_1().h(px(1.0)).bg(t.border_subtle)),
+                        )
                     })
                     .children(reply_rows),
             )
-            // Thread reply composer
+            // Thread reply composer matching Slack's main composer & split Send button
             .child(
                 div()
-                    .m_3()
-                    .p_2p5()
-                    .rounded_lg()
+                    .m_4()
+                    .rounded(px(8.0))
                     .bg(t.surface_bg)
                     .border_1()
-                    .border_color(t.border)
+                    .border_color(t.composer_border)
                     .flex()
                     .flex_col()
-                    .gap_2()
-                    .child(self.thread_input.clone())
+                    .child(div().px_3().py_2p5().child(self.thread_input.clone()))
                     .child(
                         div()
+                            .h(px(36.0))
+                            .px_2p5()
                             .flex()
-                            .justify_end()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(svg().path("icons/smile.svg").size(px(15.0)).text_color(t.text_muted))
+                                    .child(svg().path("icons/at.svg").size(px(15.0)).text_color(t.text_muted)),
+                            )
                             .child(
                                 div()
                                     .id("thread-send-btn")
-                                    .px_2p5()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(t.send_green)
-                                    .text_xs()
-                                    .font_weight(gpui::FontWeight::BOLD)
-                                    .text_color(rgb(0xFFFFFF))
+                                    .h(px(28.0))
+                                    .rounded(px(4.0))
+                                    .bg(if thread_non_empty {
+                                        t.send_green
+                                    } else {
+                                        rgba(0x00000000).into()
+                                    })
+                                    .flex()
+                                    .items_center()
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         let txt =
@@ -169,7 +181,24 @@ impl SlackApp {
                                             this.send_thread_reply(txt, cx);
                                         }
                                     }))
-                                    .child("Reply ➤"),
+                                    .child(
+                                        div()
+                                            .w(px(32.0))
+                                            .h_full()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .child(
+                                                svg()
+                                                    .path("icons/send.svg")
+                                                    .size(px(14.0))
+                                                    .text_color(if thread_non_empty {
+                                                        rgb(0xFFFFFF).into()
+                                                    } else {
+                                                        t.text_muted
+                                                    }),
+                                            ),
+                                    ),
                             ),
                     ),
             )
@@ -191,7 +220,7 @@ impl SlackApp {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .p_4()
+                    .p_5()
                     .flex()
                     .flex_col()
                     .gap_3()
@@ -203,18 +232,19 @@ impl SlackApp {
                                 .justify_between()
                                 .child(
                                     div()
-                                        .text_lg()
+                                        .text_size(px(20.0))
                                         .font_weight(gpui::FontWeight::BOLD)
                                         .text_color(t.text_primary)
                                         .child(doc.title.clone()),
                                 )
                                 .child(
                                     div()
-                                        .px_1p5()
+                                        .px_2()
                                         .py_0p5()
-                                        .rounded_sm()
-                                        .bg(t.reaction_active_bg)
-                                        .text_xs()
+                                        .rounded(px(4.0))
+                                        .bg(t.mention_pill_bg)
+                                        .text_size(px(11.0))
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_color(t.link_blue)
                                         .child("Live Sync"),
                                 ),
@@ -223,19 +253,19 @@ impl SlackApp {
                             match blk.kind.as_str() {
                                 "heading" => div()
                                     .pt_2()
-                                    .text_sm()
+                                    .text_size(px(15.0))
                                     .font_weight(gpui::FontWeight::BOLD)
                                     .text_color(t.text_primary)
                                     .child(blk.text)
                                     .into_any_element(),
                                 "code" => div()
                                     .p_2p5()
-                                    .rounded_md()
+                                    .rounded(px(6.0))
                                     .bg(t.code_bg)
                                     .border_1()
-                                    .border_color(t.border_subtle)
-                                    .text_xs()
-                                    .text_color(rgb(0x93C5FD))
+                                    .border_color(t.code_border)
+                                    .text_size(px(13.0))
+                                    .text_color(t.code_fg)
                                     .child(blk.text)
                                     .into_any_element(),
                                 "checkbox" => {
@@ -243,13 +273,13 @@ impl SlackApp {
                                     div()
                                         .id(("canvas-chk", ix))
                                         .p_2()
-                                        .rounded_md()
+                                        .rounded(px(6.0))
                                         .bg(t.surface_bg)
                                         .border_1()
                                         .border_color(t.border_subtle)
                                         .flex()
                                         .items_start()
-                                        .gap_2()
+                                        .gap_2p5()
                                         .cursor_pointer()
                                         .hover(|s| s.bg(t.surface_hover))
                                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -259,8 +289,8 @@ impl SlackApp {
                                             div()
                                                 .size(px(16.0))
                                                 .flex_none()
-                                                .mt(px(1.0))
-                                                .rounded_sm()
+                                                .mt(px(2.0))
+                                                .rounded(px(4.0))
                                                 .bg(if checked {
                                                     t.presence_green
                                                 } else {
@@ -275,13 +305,14 @@ impl SlackApp {
                                                 .flex()
                                                 .items_center()
                                                 .justify_center()
-                                                .text_xs()
+                                                .text_size(px(11.0))
+                                                .font_weight(gpui::FontWeight::BOLD)
                                                 .text_color(rgb(0xFFFFFF))
                                                 .child(if checked { "✓" } else { "" }),
                                         )
                                         .child(
                                             div()
-                                                .text_sm()
+                                                .text_size(px(14.0))
                                                 .text_color(if checked {
                                                     t.text_muted
                                                 } else {
@@ -292,7 +323,8 @@ impl SlackApp {
                                         .into_any_element()
                                 }
                                 _ => div()
-                                    .text_sm()
+                                    .text_size(px(14.0))
+                                    .line_height(px(20.0))
                                     .text_color(t.text_secondary)
                                     .child(blk.text)
                                     .into_any_element(),
@@ -300,15 +332,15 @@ impl SlackApp {
                         }))
                     }),
             )
-            // Add checklist item input (syncs live via Stream Chat channel.updated)
+            // Add checklist item input
             .child(
                 div()
-                    .m_3()
+                    .m_4()
                     .p_2p5()
-                    .rounded_lg()
+                    .rounded(px(8.0))
                     .bg(t.surface_bg)
                     .border_1()
-                    .border_color(t.border)
+                    .border_color(t.composer_border)
                     .flex()
                     .items_center()
                     .gap_2()
@@ -316,11 +348,11 @@ impl SlackApp {
                     .child(
                         div()
                             .id("canvas-add-btn")
-                            .px_2p5()
+                            .px_3()
                             .py_1()
-                            .rounded_md()
-                            .bg(t.link_blue)
-                            .text_xs()
+                            .rounded(px(6.0))
+                            .bg(t.send_green)
+                            .text_size(px(12.0))
                             .font_weight(gpui::FontWeight::BOLD)
                             .text_color(rgb(0xFFFFFF))
                             .cursor_pointer()
@@ -331,7 +363,7 @@ impl SlackApp {
                                     this.append_canvas_checkbox(txt, cx);
                                 }
                             }))
-                            .child("+ Add"),
+                            .child("Add"),
                     ),
             )
     }
@@ -354,11 +386,16 @@ impl SlackApp {
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .gap_2()
-                    .child(div().text_xl().child("🎧"))
+                    .gap_3()
+                    .child(
+                        svg()
+                            .path("icons/headphones.svg")
+                            .size(px(32.0))
+                            .text_color(t.presence_green),
+                    )
                     .child(
                         div()
-                            .text_sm()
+                            .text_size(px(14.0))
                             .text_color(t.text_secondary)
                             .child("Connecting to Stream Video SFU…"),
                     )
@@ -370,28 +407,48 @@ impl SlackApp {
                     .child(
                         div()
                             .p_3()
-                            .rounded_lg()
-                            .bg(t.huddle_card_bg)
+                            .rounded(px(8.0))
+                            .bg(t.surface_bg)
                             .border_1()
-                            .border_color(t.huddle_card_border)
+                            .border_color(t.border)
                             .flex()
-                            .flex_col()
-                            .gap_1()
+                            .items_center()
+                            .gap_2p5()
                             .child(
                                 div()
-                                    .text_sm()
-                                    .font_weight(gpui::FontWeight::BOLD)
-                                    .text_color(rgb(0xFFFFFF))
-                                    .child("Live Native Rust SFU Huddle"),
+                                    .size(px(34.0))
+                                    .rounded(px(8.0))
+                                    .bg(rgba(0x2BAC7626))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        svg()
+                                            .path("icons/headphones.svg")
+                                            .size(px(18.0))
+                                            .text_color(t.presence_green),
+                                    ),
                             )
                             .child(
                                 div()
-                                    .text_xs()
-                                    .text_color(rgb(0x86EFAC))
-                                    .child(format!("Call: {} · Opus 48kHz WebRTC", h.call_cid)),
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .text_size(px(14.0))
+                                            .font_weight(gpui::FontWeight::BOLD)
+                                            .text_color(t.text_primary)
+                                            .child("Live Native Rust SFU Huddle"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .text_color(t.presence_green)
+                                            .child(format!("{} · Opus 48kHz", h.call_cid)),
+                                    ),
                             ),
                     )
-                    // Participant tiles with live green speaking rings!
+                    // Participant tiles with live speaking rings
                     .child(
                         div()
                             .flex()
@@ -407,9 +464,9 @@ impl SlackApp {
                                     });
                                 let speaking = p.audio_level > 0.01 && !p.muted;
                                 div()
-                                    .w(px(152.0))
+                                    .w(px(174.0))
                                     .p_3()
-                                    .rounded_xl()
+                                    .rounded(px(10.0))
                                     .bg(t.surface_bg)
                                     .border_2()
                                     .border_color(if speaking {
@@ -423,8 +480,8 @@ impl SlackApp {
                                     .gap_2()
                                     .child(
                                         div()
-                                            .size(px(54.0))
-                                            .rounded_full()
+                                            .size(px(56.0))
+                                            .rounded(px(12.0))
                                             .bg(rgb(prof.avatar_color))
                                             .border_2()
                                             .border_color(if speaking {
@@ -435,14 +492,14 @@ impl SlackApp {
                                             .flex()
                                             .items_center()
                                             .justify_center()
-                                            .text_base()
+                                            .text_size(px(18.0))
                                             .font_weight(gpui::FontWeight::BOLD)
                                             .text_color(rgb(0xFFFFFF))
                                             .child(prof.initials),
                                     )
                                     .child(
                                         div()
-                                            .text_xs()
+                                            .text_size(px(13.0))
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(t.text_primary)
                                             .child(if p.is_local {
@@ -453,21 +510,43 @@ impl SlackApp {
                                     )
                                     .child(
                                         div()
-                                            .text_xs()
-                                            .text_color(if p.muted {
-                                                t.mention_red
-                                            } else if speaking {
-                                                t.presence_green
-                                            } else {
-                                                t.text_muted
-                                            })
-                                            .child(if p.muted {
-                                                "🔇 Muted".to_string()
-                                            } else if speaking {
-                                                format!("🔊 {:.0}%", (p.audio_level * 400.0).min(100.0))
-                                            } else {
-                                                "🎙 Listening".to_string()
-                                            }),
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(
+                                                svg()
+                                                    .path(if p.muted {
+                                                        "icons/mic-off.svg"
+                                                    } else {
+                                                        "icons/mic.svg"
+                                                    })
+                                                    .size(px(12.0))
+                                                    .text_color(if p.muted {
+                                                        t.mention_red
+                                                    } else if speaking {
+                                                        t.presence_green
+                                                    } else {
+                                                        t.text_muted
+                                                    }),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(12.0))
+                                                    .text_color(if p.muted {
+                                                        t.mention_red
+                                                    } else if speaking {
+                                                        t.presence_green
+                                                    } else {
+                                                        t.text_muted
+                                                    })
+                                                    .child(if p.muted {
+                                                        "Muted".to_string()
+                                                    } else if speaking {
+                                                        format!("{:.0}%", (p.audio_level * 400.0).min(100.0))
+                                                    } else {
+                                                        "Listening".to_string()
+                                                    }),
+                                            ),
                                     )
                             })),
                     )
@@ -487,8 +566,8 @@ impl SlackApp {
                             div()
                                 .id("stage-mic-btn")
                                 .flex_1()
-                                .py_2()
-                                .rounded_lg()
+                                .h(px(36.0))
+                                .rounded(px(8.0))
                                 .bg(if h.mic_muted {
                                     rgba(0xCD255344)
                                 } else {
@@ -496,49 +575,88 @@ impl SlackApp {
                                 })
                                 .border_1()
                                 .border_color(t.border)
-                                .text_xs()
-                                .text_center()
-                                .text_color(t.text_primary)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .gap_1p5()
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, _| {
                                     this.backend.send(BackendCommand::ToggleHuddleMic);
                                 }))
-                                .child(if h.mic_muted { "🔇 Unmute" } else { "🎙 Mute" }),
+                                .child(
+                                    svg()
+                                        .path(if h.mic_muted {
+                                            "icons/mic-off.svg"
+                                        } else {
+                                            "icons/mic.svg"
+                                        })
+                                        .size(px(15.0))
+                                        .text_color(t.text_primary),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(13.0))
+                                        .text_color(t.text_primary)
+                                        .child(if h.mic_muted { "Unmute" } else { "Mute" }),
+                                ),
                         )
                         .child(
                             div()
                                 .id("stage-deaf-btn")
                                 .flex_1()
-                                .py_2()
-                                .rounded_lg()
+                                .h(px(36.0))
+                                .rounded(px(8.0))
                                 .bg(t.surface_bg)
                                 .border_1()
                                 .border_color(t.border)
-                                .text_xs()
-                                .text_center()
-                                .text_color(t.text_primary)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .gap_1p5()
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, _| {
                                     this.backend.send(BackendCommand::ToggleHuddleDeafen);
                                 }))
-                                .child(if h.deafened { "🔕 Undeafen" } else { "🔊 Deafen" }),
+                                .child(
+                                    svg()
+                                        .path(if h.deafened {
+                                            "icons/volume-off.svg"
+                                        } else {
+                                            "icons/volume.svg"
+                                        })
+                                        .size(px(15.0))
+                                        .text_color(t.text_primary),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(13.0))
+                                        .text_color(t.text_primary)
+                                        .child(if h.deafened { "Undeafen" } else { "Audio" }),
+                                ),
                         )
                         .child(
                             div()
                                 .id("stage-leave-btn")
                                 .flex_1()
-                                .py_2()
-                                .rounded_lg()
+                                .h(px(36.0))
+                                .rounded(px(8.0))
                                 .bg(t.mention_red)
-                                .text_xs()
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .text_color(rgb(0xFFFFFF))
-                                .text_center()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .gap_1p5()
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, _| {
                                     this.backend.send(BackendCommand::LeaveHuddle);
                                 }))
-                                .child("Leave"),
+                                .child(svg().path("icons/phone-off.svg").size(px(15.0)).text_color(rgb(0xFFFFFF)))
+                                .child(
+                                    div()
+                                        .text_size(px(13.0))
+                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .text_color(rgb(0xFFFFFF))
+                                        .child("Leave"),
+                                ),
                         ),
                 )
             })
