@@ -19,7 +19,32 @@ Living engineering log kept in sync with micro-commits so the project can be res
   - [x] `crates/fast-slack-ui` — pure GPUI `0.2.2` (direct macOS Metal, zero WebViews): Workspace Switcher, App Switcher Rail, Collapsible Sidebar (Starred/Channels/Private Groups/DMs), Virtualized/Scrollable Message Feed, Reactions, Threads, Live Canvas, `Cmd+K` Quick Switcher, Aubergine Dark/Light toggle
 - **Phase 4 — Live Huddles / Calling**: Done
   - [x] Integrated `fast-slack-huddle` (`getstream 0.2.1` SFU WebRTC + `cpal` CoreAudio) into sidebar Huddle mini-bar, channel header toggle, peer live-huddle banner, and expanded Huddle Stage with real Opus RMS speaking rings
-- **Phase 5 — Two-Client Verification & Head-to-Head Benchmark vs. Slack.app**: In progress
+- **Phase 5 — Two-Client Verification & Head-to-Head Benchmark vs. Slack.app**: Done
+  - [x] Installed explicit `rustls` `aws-lc-rs` CryptoProvider for live WSS + WebRTC TLS
+  - [x] Added two-client side-by-side launcher (`tools/launch_two_clients.sh`)
+  - [x] Built & ran reproducible macOS benchmark (`tools/bench/benchmark_vs_slack.py`) → [Benchmark Report](benchmarks/slack_vs_fast_slack.md):
+    - **RSS:** `1,172.4 MB` (Slack.app, 7 procs) vs. **`70.5 MB`** (`fast_slack`, 1 proc) — **16.6× lower**
+    - **Physical Footprint (`footprint`):** `579.2 MB` vs. **`58.0 MB`** — **10.0× lower**
+    - **Threads:** `131` vs. **`9`** — **14.6× fewer**
+    - **Disk Footprint:** `273.0 MB` vs. **`20.8 MB`** — **13.1× smaller**
+    - **WebView / WebKit Links:** **0** (`otool -L` verified)
+    - **Active Scroll Frame Pacing:** `9.91 ms` avg / `10.50 ms` p99 (`~100.9 FPS` under 8.33ms timer drive, tight 0.11ms p50→p99 jitter)
+
+## Quick Commands to Resume / Demo
+
+```bash
+# Run live two-client DM + Canvas + Huddle side-by-side (Alice & Bob)
+./tools/launch_two_clients.sh
+
+# Run automated live Stream Chat WSS 2-client smoke test
+cargo run -p stream-chat-rs --example two_client_dm
+
+# Run automated live Stream Video SFU 2-participant Huddle smoke test
+cargo run -p fast-slack-huddle --example two_client_huddle
+
+# Re-run head-to-head macOS benchmark vs /Applications/Slack.app
+python3 tools/bench/benchmark_vs_slack.py
+```
 
 ## Environment Verified
 
