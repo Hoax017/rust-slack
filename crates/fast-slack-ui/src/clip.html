@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob: mediastream:">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #1a1d21; color: #d1d2d3; font: 14px -apple-system, sans-serif; display: flex; flex-direction: column; height: 100vh; }
+  header { display: flex; justify-content: space-between; align-items: center; min-height: 62px; padding: 8px 24px; font-size: 20px; font-weight: 800; border-bottom: 1px solid #35373b; }
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 18px 24px; gap: 14px; align-items: center; }
+  .stage { flex: 1; min-height: 0; width: 100%; position: relative; border-radius: 10px; overflow: hidden; background: #000; }
+  video { width: 100%; height: 100%; object-fit: contain; }
+  video.mirror { transform: scaleX(-1); }
+  .tools { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 8px; }
+  .tools button { width: 42px; height: 42px; padding: 0; background: #222529cc; border: 1px solid #55575b; font-size: 18px; }
+  .tools button.off { background: #e01e5a; border-color: #e01e5a; }
+  #settings { position: absolute; right: 10px; bottom: 60px; background: #222529; border: 1px solid #55575b; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; max-width: 90%; }
+  [hidden] { display: none !important; }
+  #seek { margin: 0 24px; accent-color: #1d9bd1; }
+  select { font: inherit; }
+  footer { display: flex; gap: 10px; align-items: center; padding: 14px 24px; border-top: 1px solid #35373b; }
+  footer .space { flex: 1; text-align: center; color: #9a9b9e; }
+  button { border: 0; border-radius: 8px; padding: 9px 16px; font: inherit; font-weight: 700; background: #35373b; color: #fff; }
+  button.flat { background: none; color: #d1d2d3; }
+  button.main { background: #007a5a; }
+  button.rec { background: #d1315f; }
+  #bar { height: 10px; margin: 0 24px; border-radius: 5px; background: #f8f8f8; overflow: hidden; }
+  #done { height: 100%; width: 0; min-width: 10px; border-radius: 5px; background: #1d9bd1; }
+</style></head>
+<body>
+<header>Enregistrer des clips vidéo<button id="again" class="flat" hidden>↻ Recommencer</button></header>
+<main>
+  <div class="stage">
+    <video id="view" autoplay muted playsinline></video>
+    <div class="tools" id="tools">
+      <button id="cam" title="Désactiver la caméra">📷</button>
+      <button id="mic" title="Couper le micro">🎤</button>
+      <button id="gear" title="Réglages">⚙️</button>
+    </div>
+    <div id="settings" hidden>
+      <label>Caméra <select id="cameras"></select></label>
+      <label>Micro <select id="mics"></select></label>
+    </div>
+  </div>
+  <button id="screen">Partager votre écran (facultatif)</button>
+</main>
+<div id="bar" hidden><div id="done"></div></div>
+<input id="seek" type="range" min="0" max="1000" value="0" hidden>
+<footer>
+  <button id="upload" class="flat">⤴ Charger une vidéo</button>
+  <input id="file" type="file" accept="video/mp4" hidden>
+  <span class="space" id="note">Ouverture de la caméra…</span>
+  <button id="share" class="flat" hidden>🖥 Partager votre écran</button>
+  <button id="pause" class="flat" hidden>❙❙ Pause</button>
+  <button id="toggle" class="flat" hidden>❙❙</button>
+  <button id="download" class="flat" hidden>⤓ Télécharger</button>
+  <button id="record" class="rec" hidden>Enregistrer</button>
+  <button id="keep" class="main" hidden>Terminé</button>
+</footer>
+<script>
+(() => {
+const MAX_SECONDS = 300, MAX_BYTES = 200 * 1024 * 1024;
+const $ = (id) => document.getElementById(id);
+const view = $("view"), note = $("note");
+let camera, screen, recorder, clip, timer, painter, camOn = true, micOn = true;
+const recording = () => recorder && recorder.state !== "inactive";
+// What is recorded goes through a canvas, so that the source can change midway.
+const source = document.createElement("video");
+source.muted = true; source.playsInline = true;
+const canvas = document.createElement("canvas");
+canvas.width = 1280; canvas.height = 720;
+function paint() {
+  const g = canvas.getContext("2d"), w = source.videoWidth, h = source.videoHeight;
+  g.fillStyle = "#000"; g.fillRect(0, 0, canvas.width, canvas.height);
+  if (!w || (!screen && !camOn)) return;
+  const k = Math.min(canvas.width / w, canvas.height / h);
+  g.drawImage(source, (canvas.width - w * k) / 2, (canvas.height - h * k) / 2, w * k, h * k);
+}
+
+const stop = (stream) => stream && stream.getTracks().forEach((t) => t.stop());
+
+function show() {
+  const shown = screen || camera;
+  view.srcObject = shown;
+  source.srcObject = shown; source.play();
+  $("share").textContent = screen ? "🖥 Arrêter le partage" : "🖥 Partager votre écran";
+  view.classList.toggle("mirror", !screen);
+  camera.getVideoTracks().forEach((t) => (t.enabled = camOn));
+  camera.getAudioTracks().forEach((t) => (t.enabled = micOn));
+  $("cam").classList.toggle("off", !camOn);
+  $("mic").classList.toggle("off", !micOn);
+  $("screen").textContent = screen ? "Arrêter le partage d'écran" : "Partager votre écran (facultatif)";
+}
+
+async function devices() {
+  const all = await navigator.mediaDevices.enumerateDevices();
+  for (const [select, kind] of [[$("cameras"), "videoinput"], [$("mics"), "audioinput"]]) {
+    const chosen = select.value;
+    select.replaceChildren(...all.filter((d) => d.kind === kind).map((d) => new Option(d.label || kind, d.deviceId)));
+    if (chosen) select.value = chosen;
+  }
+}
+
+async function open() {
+  const pick = (select) => (select.value ? { deviceId: { exact: select.value } } : {});
+  stop(camera);
+  try {
+    camera = await navigator.mediaDevices.getUserMedia({
+      video: { width: 1280, height: 720, ...pick($("cameras")) },
+      audio: { ...pick($("mics")) },
+    });
+  } catch (e) {
+    note.textContent = "Caméra ou micro refusé (Réglages Système › Confidentialité).";
+    return;
+  }
+  note.textContent = "";
+  $("seek").hidden = $("toggle").hidden = $("download").hidden = true;
+  view.controls = false; view.muted = true; view.removeAttribute("src");
+  $("record").hidden = $("screen").hidden = $("tools").hidden = false;
+  $("record").textContent = "Enregistrer";
+  $("again").hidden = $("keep").hidden = true;
+  show();
+  await devices();
+}
+
+function replay(blob) {
+  clip = blob;
+  stop(camera); stop(screen); screen = undefined;
+  view.srcObject = null; view.classList.remove("mirror");
+  view.muted = false; view.controls = false; view.src = URL.createObjectURL(blob);
+  $("seek").hidden = $("toggle").hidden = $("download").hidden = false;
+  $("upload").hidden = true;
+  $("record").hidden = $("screen").hidden = $("tools").hidden = $("settings").hidden = true;
+  $("again").hidden = $("keep").hidden = false;
+  $("keep").disabled = $("again").disabled = false;
+}
+
+const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+$("record").onclick = () => {
+  if (recording()) { recorder.stop(); return; }
+  paint(); painter = setInterval(paint, 33);
+  const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...camera.getAudioTracks()]);
+  const chunks = [];
+  recorder = new MediaRecorder(stream, { mimeType: "video/mp4", videoBitsPerSecond: 2500000 });
+  recorder.ondataavailable = (e) => chunks.push(e.data);
+  recorder.onstop = () => {
+    clearInterval(timer); clearInterval(painter);
+    note.textContent = "";
+    $("bar").hidden = $("share").hidden = $("pause").hidden = true;
+    replay(new Blob(chunks, { type: "video/mp4" }));
+  };
+  recorder.start();
+  $("record").textContent = "Arrêter";
+  $("pause").textContent = "❙❙ Pause";
+  $("bar").hidden = $("share").hidden = $("pause").hidden = false;
+  $("screen").hidden = $("gear").hidden = $("upload").hidden = $("settings").hidden = true;
+  let seconds = 0;
+  const show_time = () => {
+    note.textContent = `${clock(seconds)} / ${clock(MAX_SECONDS)}`;
+    $("done").style.width = `${(seconds / MAX_SECONDS) * 100}%`;
+  };
+  show_time();
+  timer = setInterval(() => {
+    if (recorder.state !== "recording") return;
+    seconds++; show_time();
+    if (seconds >= MAX_SECONDS) recorder.stop();
+  }, 1000);
+};
+$("pause").onclick = () => {
+  const paused = recorder.state === "paused";
+  paused ? recorder.resume() : recorder.pause();
+  $("pause").textContent = paused ? "❙❙ Pause" : "▶ Reprendre";
+};
+$("cam").onclick = () => { camOn = !camOn; show(); };
+$("mic").onclick = () => { micOn = !micOn; show(); };
+$("gear").onclick = () => { $("settings").hidden = !$("settings").hidden; };
+$("cameras").onchange = $("mics").onchange = open;
+$("screen").onclick = $("share").onclick = async () => {
+  if (screen) { stop(screen); screen = undefined; show(); return; }
+  try {
+    screen = await navigator.mediaDevices.getDisplayMedia({ video: true });
+  } catch (e) {
+    if (!recording()) note.textContent = "Partage d'écran refusé ou indisponible.";
+    return;
+  }
+  screen.getVideoTracks()[0].onended = () => { screen = undefined; if (!clip) show(); };
+  if (!recording()) note.textContent = "";
+  show();
+};
+const length = () => (isFinite(view.duration) ? view.duration : 0);
+view.ontimeupdate = view.ondurationchange = () => {
+  if (!clip) return;
+  note.textContent = `${clock(Math.floor(view.currentTime))} / ${clock(Math.floor(length()))}`;
+  if (length()) $("seek").value = (view.currentTime / length()) * 1000;
+};
+view.onplay = () => ($("toggle").textContent = "❙❙");
+view.onpause = () => ($("toggle").textContent = "▶");
+$("toggle").onclick = () => (view.paused ? view.play() : view.pause());
+$("seek").oninput = () => { if (length()) view.currentTime = ($("seek").value / 1000) * length(); };
+// The frame on screen, as the picture of the clip under the message.
+const poster = () => {
+  const c = document.createElement("canvas");
+  c.width = 320; c.height = 320;
+  const w = view.videoWidth, h = view.videoHeight, side = Math.min(w, h);
+  if (side) c.getContext("2d").drawImage(view, (w - side) / 2, (h - side) / 2, side, side, 0, 0, 320, 320);
+  return c.toDataURL("image/jpeg", 0.8).split(",")[1];
+};
+const encoded = (then) => {
+  const reader = new FileReader();
+  reader.onload = () => then(reader.result.slice(reader.result.indexOf(",") + 1));
+  reader.readAsDataURL(clip);
+};
+$("download").onclick = () => encoded((data) => {
+  window.ipc.postMessage(`save:${data}`);
+  $("download").textContent = "✓ Dans Téléchargements";
+});
+$("again").onclick = () => { clip = undefined; $("gear").hidden = $("upload").hidden = false; open(); };
+$("upload").onclick = () => $("file").click();
+$("file").onchange = () => {
+  const file = $("file").files[0];
+  if (!file) return;
+  if (file.size > MAX_BYTES) { note.textContent = "Vidéo trop lourde (200 Mo au plus)."; return; }
+  note.textContent = "";
+  replay(file);
+};
+$("keep").onclick = () => {
+  $("keep").disabled = $("again").disabled = true;
+  window.ipc.postMessage(`poster:${poster()}`);
+  note.textContent = "Préparation…";
+  encoded((data) => window.ipc.postMessage(`keep:${data}`));
+};
+open();
+})();
+</script>
+</body></html>

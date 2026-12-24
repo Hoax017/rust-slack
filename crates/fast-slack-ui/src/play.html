@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' fastslack:; media-src blob:">
+<style>
+  body { margin: 0; background: #000; color: #fff; font: 14px -apple-system, sans-serif; display: flex; flex-direction: column; height: 100vh; }
+  video { flex: 1; min-height: 0; width: 100%; }
+  .controls { padding: 8px 14px 12px; background: #1a1d21; }
+  input[type=range] { width: 100%; accent-color: #1d9bd1; }
+  .row { display: flex; gap: 14px; align-items: center; }
+  button, select { border: 0; border-radius: 6px; padding: 6px 10px; font: inherit; font-weight: 700; background: #35373b; color: #fff; }
+  .space { flex: 1; }
+</style></head>
+<body>
+<video id="view" autoplay playsinline></video>
+<div class="controls">
+  <input id="seek" type="range" min="0" max="1000" value="0">
+  <div class="row">
+    <button id="play">❙❙</button><span id="time">Chargement…</span>
+    <button id="sound">🔊</button><span class="space"></span>
+    <select id="speed"><option value="1">1x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option></select>
+    <button id="full">⤢</button>
+  </div>
+</div>
+<script>
+(() => {
+const $ = (id) => document.getElementById(id), view = $("view");
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const length = () => (isFinite(view.duration) ? view.duration : 0);
+view.ontimeupdate = view.ondurationchange = () => {
+  $("time").textContent = `${clock(view.currentTime)} / ${clock(length())}`;
+  if (length()) $("seek").value = (view.currentTime / length()) * 1000;
+};
+view.onplay = () => ($("play").textContent = "❙❙");
+view.onpause = () => ($("play").textContent = "▶");
+$("play").onclick = view.onclick = () => (view.paused ? view.play() : view.pause());
+$("seek").oninput = () => { if (length()) view.currentTime = ($("seek").value / 1000) * length(); };
+$("sound").onclick = () => { view.muted = !view.muted; $("sound").textContent = view.muted ? "🔇" : "🔊"; };
+$("speed").onchange = () => (view.playbackRate = Number($("speed").value));
+$("full").onclick = () => view.webkitEnterFullscreen && view.webkitEnterFullscreen();
+// Read whole: a custom scheme cannot serve the pieces a player asks for.
+fetch("video").then((r) => r.blob()).then((b) => {
+  view.src = URL.createObjectURL(new Blob([b], { type: "video/mp4" }));
+}).catch((e) => ($("time").textContent = `Lecture impossible : ${e.message}`));
+})();
+</script>
+</body></html>
