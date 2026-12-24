@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; media-src blob: mediastream:; worker-src blob:; connect-src https://*.chime.aws wss://*.chime.aws">
+<title>Huddle</title>
+<style>
+  body { margin: 0; padding: 16px; background: #1a1d21; color: #e8e8e8; font: 13px -apple-system, sans-serif; }
+  #tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; margin: 12px 0; }
+  video { width: 100%; background: #000; border-radius: 8px; }
+  button { margin-right: 8px; padding: 6px 12px; border: 0; border-radius: 6px; background: #383a3f; color: inherit; }
+  #quit { background: #c01343; }
+</style>
+</head>
+<body>
+<div id="status">Connexion…</div>
+<div id="tiles"></div>
+<button id="mic">Couper le micro</button><button id="cam">Caméra</button><button id="quit">Quitter</button>
+<audio id="audio" autoplay></audio>
+<script src="huddle.bundle.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "name": "huddle-web",
+  "private": true,
+  "scripts": {
+    "build": "esbuild main.js --bundle --minify --format=iife --target=safari16 --define:global=globalThis --alias:@aws-sdk/client-chime-sdk-messaging=./empty.js --legal-comments=eof --outfile=huddle.bundle.js"
+  },
+  "dependencies": { "amazon-chime-sdk-js": "3.33.0" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}
