@@ -58,7 +58,11 @@ pub(super) fn dnd_state(body: &Value, now: i64) -> Dnd {
 /// Without a `user`, `users.getPresence` answers about yourself.
 async fn presence(api: &Api) -> Result<OwnUpdate> {
     let body = api.get("users.getPresence", &[]).await?;
-    Ok(OwnUpdate::Presence(parse_presence(&body)))
+    let mut presence = parse_presence(&body);
+    if !presence.manual_away && super::keep_active::announced_active().is_some() {
+        presence.away = false;
+    }
+    Ok(OwnUpdate::Presence(presence))
 }
 
 async fn send_dnd(api: &Api, tx: &async_channel::Sender<BackendUpdate>) -> Result<()> {

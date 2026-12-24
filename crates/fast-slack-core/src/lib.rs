@@ -1,3 +1,4 @@
+pub mod active;
 pub mod activity;
 pub mod avatars;
 pub mod file_hub;

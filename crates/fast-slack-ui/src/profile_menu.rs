@@ -833,6 +833,18 @@ impl SlackApp {
                 cx,
             ));
         if slack {
+            let active = fast_slack_core::active::enabled();
+            menu = menu.child(
+                self.profile_row("profile-stay-active")
+                    .child("Rester actif tant que l'app tourne")
+                    .child(self.hint(if active { "Activé" } else { "Désactivé" }))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        if let Err(e) = fast_slack_core::active::set_enabled(!active) {
+                            eprintln!("stay-active switch: {e}");
+                        }
+                        cx.notify();
+                    })),
+            );
             let on = fast_slack_core::mcp::enabled();
             menu = menu.child(
                 self.profile_row("profile-mcp")

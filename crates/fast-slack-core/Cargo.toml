@@ -11,6 +11,8 @@ emojis = "0.6"
 security-framework = "3"
 url.workspace = true
 chrono.workspace = true
+futures-util.workspace = true
+tokio-tungstenite.workspace = true
 fast-slack-huddle = { path = "../fast-slack-huddle" }
 reqwest = { workspace = true, features = ["form"] }
 rustls.workspace = true
