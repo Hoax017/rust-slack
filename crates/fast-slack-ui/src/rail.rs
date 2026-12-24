@@ -207,7 +207,7 @@ impl SlackApp {
                                             .line_height(px(10.0))
                                             .font_weight(FontWeight::BOLD)
                                             .text_color(rgb(0xFFFFFF))
-                                            .child("z")
+                                            .child(mono_icon("icons/z.svg", 9.0, rgb(0xFFFFFF)))
                                     }),
                             ),
                     ),

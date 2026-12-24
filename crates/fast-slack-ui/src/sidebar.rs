@@ -632,7 +632,15 @@ impl SlackApp {
                                                 } else {
                                                     t.sidebar_text_active
                                                 })
-                                                .child("z")
+                                                .child(mono_icon(
+                                                    "icons/z.svg",
+                                                    7.0,
+                                                    if online {
+                                                        gpui::Hsla::from(rgb(0xFFFFFF))
+                                                    } else {
+                                                        t.sidebar_text_active.into()
+                                                    },
+                                                ))
                                         })
                                         .rounded_full()
                                         .bg(if online { t.presence_green } else { row_bg })

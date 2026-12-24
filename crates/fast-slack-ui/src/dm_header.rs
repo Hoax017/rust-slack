@@ -52,7 +52,11 @@ impl SlackApp {
                         .text_size(px(10.0))
                         .font_weight(FontWeight::BOLD)
                         .text_color(if online { t.presence_green } else { t.text_muted })
-                        .child("z")
+                        .child(crate::components::mono_icon(
+                            "icons/z.svg",
+                            8.0,
+                            if online { t.presence_green } else { t.text_muted },
+                        ))
                 } else if online {
                     d.bg(t.presence_green).border_2().border_color(t.canvas_bg)
                 } else {

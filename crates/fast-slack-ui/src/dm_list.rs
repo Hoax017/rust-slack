@@ -607,7 +607,15 @@ impl SlackApp {
                     } else {
                         t.sidebar_text_active
                     })
-                    .child("z")
+                    .child(crate::components::mono_icon(
+                        "icons/z.svg",
+                        7.0,
+                        if online {
+                            gpui::Hsla::from(rgb(0xFFFFFF))
+                        } else {
+                            t.sidebar_text_active.into()
+                        },
+                    ))
             } else {
                 mark
             }),
