@@ -26,3 +26,5 @@ docs/promo/
 # Remotion promo build dependencies & staged local media
 tools/promo/remotion/node_modules/
 tools/promo/remotion/public/
+/dist/
+packaging/.identity
