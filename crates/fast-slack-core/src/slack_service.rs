@@ -9,6 +9,7 @@ mod dms;
 mod file_hub;
 mod activity;
 mod huddle;
+mod mcp;
 mod saved;
 mod profile;
 mod snooze;
@@ -888,6 +889,7 @@ async fn run(
     if api.cfg.token.starts_with("xoxc") {
         tokio::spawn(outbox::watch(api.clone(), session.clone(), tx.clone()));
     }
+    tokio::spawn(mcp::serve(api.clone(), session.clone(), channels.clone(), tx.clone()));
     let dm_rows = dms::start(&api, &session, &tx, &channels, view_tx.subscribe());
     tokio::spawn(snooze::watch_team(api.clone(), channels.clone(), session.me.clone(), tx.clone()));
     tokio::spawn(activity::watch(api.clone(), session.clone(), tx.clone()));

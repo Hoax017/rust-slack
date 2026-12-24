@@ -7,7 +7,7 @@ Fork of [Nash0x7E2/rust-slack](https://github.com/Nash0x7E2/rust-slack), whose o
 
 ## Resource usage
 
-Both apps left alone for 5 minutes, then sampled for one minute.
+Both apps open in the background on a machine in use, sampled for one minute.
 Apple M3, 24 GB, macOS 27.0.1, Slack 4.53.304.
 
 | Metric | Slack | Fast Slack |
@@ -37,6 +37,16 @@ This writes `dist/Fast Slack.app` and a DMG. Open the app and sign in to your wo
 To keep the Keychain from asking again after each build, put the name of an Apple Development identity in `packaging/.identity`.
 
 Use the packaged app: camera and microphone do not work with `cargo run`.
+
+## MCP server for Claude
+
+Turn on **Serveur MCP (Claude)** in the profile menu (off by default; remembered across restarts), then:
+
+```bash
+claude mcp add --scope user fast-slack -- "/Applications/Fast Slack.app/Contents/MacOS/fast_slack" --mcp
+```
+
+The tools read, search, send, edit, delete and react as you, with nothing marking a message as written by an assistant. Calls go to the running app over a Unix socket only your macOS user can open; the Slack session never leaves the app. While it is on, any program running as you can use it.
 
 ## More
 

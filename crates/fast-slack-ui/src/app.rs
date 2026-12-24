@@ -204,6 +204,9 @@ impl SlackApp {
         demo_tour: bool,
         cx: &mut Context<Self>,
     ) -> Self {
+        if let Some(dir) = fast_slack_core::mcp::default_dir() {
+            fast_slack_core::mcp::init(dir);
+        }
         let backend = spawn_backend(initial_user_id.clone());
         // The moon must know whether notifications are already paused.
         backend.send(BackendCommand::Action(Action::Own(
@@ -809,6 +812,7 @@ impl SlackApp {
             // Only a redraw is needed.
             BackendUpdate::AvatarsLoaded => {}
             BackendUpdate::Snoozed(snoozed) => self.snoozed = snoozed,
+            BackendUpdate::OpenConversation(id) => self.select_channel(id, cx),
             BackendUpdate::Calls {
                 calls,
                 scanned,

@@ -388,7 +388,7 @@ impl SlackApp {
                     d.text_size(px(10.0))
                         .line_height(px(10.0))
                         .font_weight(FontWeight::BOLD)
-                        .child("z")
+                        .child(crate::components::mono_icon("icons/z.svg", 9.0, t.text_primary))
                 });
             div()
                 .flex()
@@ -832,6 +832,20 @@ impl SlackApp {
                 "⌘,",
                 cx,
             ));
+        if slack {
+            let on = fast_slack_core::mcp::enabled();
+            menu = menu.child(
+                self.profile_row("profile-mcp")
+                    .child("Serveur MCP (Claude)")
+                    .child(self.hint(if on { "Activé" } else { "Désactivé" }))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        if let Err(e) = fast_slack_core::mcp::set_enabled(!on) {
+                            eprintln!("MCP server switch: {e}");
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
         if slack {
             menu = menu.child(
                 self.profile_row("profile-account")

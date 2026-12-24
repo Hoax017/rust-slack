@@ -1,6 +1,7 @@
 pub mod activity;
 pub mod avatars;
 pub mod file_hub;
+pub mod mcp;
 pub mod model;
 pub mod outbox;
 pub mod places;

@@ -423,6 +423,8 @@ pub enum BackendUpdate {
         path: std::path::PathBuf,
     },
     /// A video of a message is on disk.
+    /// Asked through the MCP server.
+    OpenConversation(String),
     VideoReady {
         url: String,
         path: std::path::PathBuf,

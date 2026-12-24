@@ -110,6 +110,11 @@ fn parse_args() -> CliArgs {
 }
 
 fn main() {
+    // First: stdout belongs to the MCP client, and no window or Keychain here.
+    if std::env::args().nth(1).as_deref() == Some("--mcp") {
+        fast_slack_core::mcp::run_bridge();
+        return;
+    }
     if std::env::args().any(|a| a == "--logout") {
         let session = fast_slack_core::slack_session::delete();
         let oauth = fast_slack_core::slack_oauth::logout();
