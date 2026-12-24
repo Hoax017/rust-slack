@@ -8,18 +8,304 @@ use stream_chat_rs::{ChatEvent, StreamChatClient, StreamChatConfig, StreamCreden
 use tokio::sync::mpsc;
 use tracing::{error, info, warn};
 
+/// One message found in a conversation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchHit {
+    pub author: String,
+    pub user_id: String,
+    /// What was written, without the attached files' lines.
+    pub text: String,
+    pub clip: Option<crate::model::AudioClip>,
+    /// What is said in the clip, when Slack transcribed it.
+    pub transcript: Option<String>,
+    pub ts: String,
+    /// The message the thread hangs from, for a reply.
+    pub parent: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PanelKind {
+    Files,
+    Bookmarks,
+    Saved,
+    Drafts,
+}
+
+#[derive(Debug, Clone)]
+pub enum PanelTarget {
+    Url(String),
+    Channel(String),
+    User(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct PanelRow {
+    pub title: String,
+    pub detail: String,
+    pub target: Option<PanelTarget>,
+}
+
+/// A sidebar section a conversation can be filed in.
+#[derive(Debug, Clone)]
+pub struct SectionInfo {
+    pub id: String,
+    /// Rank in the sidebar, as in [`SlackChannel::section`].
+    pub position: usize,
+    pub name: String,
+    /// Title shown in the sidebar.
+    pub label: String,
+    /// Emoji name without colons, possibly empty.
+    pub emoji: String,
+    /// The favorites section.
+    pub stars: bool,
+}
+
+/// Where a conversation filed at `(position, label)` in `old` sits in `new`.
+pub fn remap_section(
+    old: &[SectionInfo],
+    new: &[SectionInfo],
+    section: &(usize, String),
+) -> Option<(usize, String)> {
+    let was = old
+        .iter()
+        .find(|s| !s.stars && s.position == section.0 && s.label == section.1)?;
+    let now = new.iter().find(|s| s.id == was.id)?;
+    Some((now.position, now.label.clone()))
+}
+
+/// What Slack knows of one conversation's notifications.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ChannelPref {
+    /// Raw `desktop` value.
+    pub level: Option<String>,
+    pub muted: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct NotifyPrefs {
+    /// Raw workspace-wide desktop value.
+    pub global: Option<String>,
+    pub channels: HashMap<String, ChannelPref>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotifyLevel {
+    All,
+    Mentions,
+    Muted,
+}
+
+impl NotifyPrefs {
+    pub fn muted(&self, channel_id: &str) -> bool {
+        self.channels.get(channel_id).is_some_and(|c| c.muted)
+    }
+
+    /// The choice in force, when it can be told.
+    pub fn level(&self, channel_id: &str) -> Option<NotifyLevel> {
+        if self.muted(channel_id) {
+            return Some(NotifyLevel::Muted);
+        }
+        let own = self
+            .channels
+            .get(channel_id)
+            .and_then(|c| c.level.as_deref())
+            .filter(|l| *l != "default");
+        match own.or(self.global.as_deref())? {
+            "everything" => Some(NotifyLevel::All),
+            "mentions" | "mentions_dms" => Some(NotifyLevel::Mentions),
+            _ => None,
+        }
+    }
+}
+
+/// Secondary actions, only meaningful against Slack.
+#[derive(Debug, Clone)]
+pub enum Action {
+    Threads(crate::threads::ThreadsAction),
+    /// Read the "Activité" list again now.
+    RefreshActivity,
+    Panel {
+        kind: PanelKind,
+        channel_id: String,
+    },
+    /// The "Listes de tâches" view.
+    Saved(crate::saved::SavedAction),
+    /// Open the conversation's canvas.
+    Canvas {
+        channel_id: String,
+    },
+    /// What the "Fichiers" view asks for.
+    Files(crate::file_hub::FilesRequest),
+    Star {
+        channel_id: String,
+        starred: bool,
+    },
+    Notify {
+        channel_id: String,
+        name: &'static str,
+        value: &'static str,
+        label: &'static str,
+        /// Also take the conversation off mute.
+        unmute: bool,
+    },
+    /// Read the notification preferences.
+    Prefs,
+    Leave {
+        channel_id: String,
+    },
+    /// Close a DM or group DM.
+    Close {
+        channel_id: String,
+    },
+    Save {
+        channel_id: String,
+        message_id: String,
+    },
+    Edit {
+        channel_id: String,
+        message_id: String,
+        text: String,
+    },
+    Bookmark {
+        channel_id: String,
+        url: String,
+    },
+    Unbookmark {
+        channel_id: String,
+        url: String,
+    },
+    OpenDm {
+        user_id: String,
+    },
+    /// Past huddles of these conversations.
+    Calls {
+        channel_ids: Vec<String>,
+    },
+    CreateChannel {
+        name: String,
+        private: bool,
+    },
+    /// Drafts, scheduled and sent messages.
+    Outbox(crate::outbox::OutboxAction),
+    /// The avatar menu: status, presence, notification pause.
+    Own(crate::own::OwnAction),
+    /// Save attached files, as (name, address), into the Downloads folder.
+    DownloadFiles {
+        files: Vec<(String, String)>,
+    },
+    /// Download a full-size picture into the temporary cache.
+    Image {
+        url: String,
+    },
+    /// Save one attached file into the Downloads folder, to show it there.
+    RevealDownload {
+        name: String,
+        url: String,
+    },
+    /// Download an audio clip to play it.
+    /// Downloads a video to play it.
+    Video {
+        url: String,
+    },
+    Audio {
+        url: String,
+    },
+    /// Refile a conversation. `from` and `to` are custom section ids.
+    Move {
+        channel_id: String,
+        from: Option<String>,
+        to: Option<String>,
+        /// Add to or take off the favorites.
+        star: Option<bool>,
+    },
+    NewSection {
+        name: String,
+        channel_id: String,
+        from: Option<String>,
+        /// Take it off the favorites.
+        unstar: bool,
+    },
+}
+
+/// Read state of one conversation, from `client.counts`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Unread {
+    pub channel_id: String,
+    /// See [`SlackChannel::unread_count`].
+    pub unread: u32,
+    pub mentions: u32,
+    /// Time of the last message.
+    pub latest: f64,
+}
+
+/// Last message of a direct conversation, for its row in the list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DmPreview {
+    pub user_id: String,
+    pub author_name: String,
+    pub text: String,
+    pub ts: f64,
+}
+
 #[derive(Debug, Clone)]
 pub enum BackendCommand {
+    Action(Action),
+    /// The rows of the direct message list on screen that miss something:
+    /// (conversation, time of its last message), and the people across them.
+    DmVisible {
+        previews: Vec<(String, f64)>,
+        peers: Vec<String>,
+    },
     Connect {
         user_id: String,
     },
     SelectChannel {
         channel_id: String,
     },
+    /// Show the messages around `ts` instead of the latest ones.
+    SelectChannelAt {
+        channel_id: String,
+        ts: String,
+    },
+    /// The user has seen the conversation up to the message `ts`.
+    MarkRead {
+        channel_id: String,
+        ts: String,
+    },
     SendMessage {
         channel_id: String,
         text: String,
         parent_id: Option<String>,
+    },
+    UploadFile {
+        channel_id: String,
+        path: std::path::PathBuf,
+    },
+    /// Share several files as one message, with `comment` as its text.
+    UploadFiles {
+        channel_id: String,
+        paths: Vec<std::path::PathBuf>,
+        comment: String,
+    },
+    DeleteMessage {
+        channel_id: String,
+        message_id: String,
+    },
+    ScheduleMessage {
+        channel_id: String,
+        text: String,
+        /// Unix time, in seconds.
+        post_at: i64,
+    },
+    SearchChannel {
+        channel_id: String,
+        query: String,
+        /// Newest first rather than most relevant.
+        recent: bool,
+    },
+    /// Download the images of these custom emojis.
+    LoadEmojis {
+        names: Vec<String>,
     },
     ToggleReaction {
         channel_id: String,
@@ -48,8 +334,34 @@ pub enum BackendCommand {
     ToggleHuddleCamera,
 }
 
+/// One huddle, as its root message describes it. Times are Unix seconds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CallEntry {
+    pub channel_id: String,
+    /// Of the root message.
+    pub ts: String,
+    pub start: i64,
+    /// Zero when unknown.
+    pub end: i64,
+    pub ongoing: bool,
+    pub created_by: String,
+    /// Everyone who joined.
+    pub participants: Vec<String>,
+    /// Slack's own flag, when it sends one.
+    pub was_missed: bool,
+}
+
 #[derive(Debug, Clone)]
 pub enum BackendUpdate {
+    /// The answer to `Action::Image`; no path when it could not be fetched.
+    ImageReady {
+        url: String,
+        path: Option<std::path::PathBuf>,
+    },
+    /// Where `Action::RevealDownload` saved the file.
+    Downloaded {
+        path: std::path::PathBuf,
+    },
     Connected {
         user_id: String,
         connection_id: String,
@@ -66,6 +378,10 @@ pub enum BackendUpdate {
         channel_id: String,
         message: SlackMessage,
     },
+    ChannelHistoryLoaded {
+        channel_id: String,
+        messages: Vec<SlackMessage>,
+    },
     ThreadRepliesLoaded {
         channel_id: String,
         parent_id: String,
@@ -80,6 +396,85 @@ pub enum BackendUpdate {
         user_id: String,
         online: bool,
     },
+    /// Time of the last message of each DM, to sort them.
+    DmActivity(HashMap<String, f64>),
+    /// Answer to [`BackendCommand::DmVisible`]; `latest` is the time asked for.
+    DmPreview {
+        channel_id: String,
+        latest: f64,
+        preview: Option<DmPreview>,
+    },
+    /// (user, whether their notifications are paused).
+    DmPaused(Vec<(String, bool)>),
+    Unreads(Vec<Unread>),
+    Activity(crate::activity::ActivityFeed),
+    /// Names of the workspace's own emojis.
+    CustomEmojis(Vec<String>),
+    Panel {
+        kind: PanelKind,
+        rows: Vec<PanelRow>,
+    },
+    OpenUrl(String),
+    Saved(crate::saved::SavedUpdate),
+    Files(crate::file_hub::FilesUpdate),
+    /// The upload of this file is over: the message is in the history, or
+    /// it failed.
+    UploadDone {
+        path: std::path::PathBuf,
+    },
+    /// A video of a message is on disk.
+    VideoReady(std::path::PathBuf),
+    AudioReady {
+        url: String,
+        path: std::path::PathBuf,
+    },
+    Sections(Vec<SectionInfo>),
+    NotifyPrefs(NotifyPrefs),
+    /// The user left or closed this conversation.
+    ChannelRemoved {
+        channel_id: String,
+    },
+    /// The conversation was filed in this newly created section.
+    Filed {
+        channel_id: String,
+        section_id: String,
+    },
+    /// Slack accepted a move.
+    Moved {
+        channel_id: String,
+    },
+    /// Slack refused to move a conversation; `star_done` when the favorite
+    /// part had already gone through.
+    MoveFailed {
+        channel_id: String,
+        star_done: bool,
+    },
+    /// These files could not be shared; `comment` is set when the text that
+    /// went with them was not sent either.
+    UploadFailed {
+        channel_id: String,
+        paths: Vec<std::path::PathBuf>,
+        comment: String,
+    },
+    /// Short confirmation to show above the composer.
+    Notice(String),
+    OpenChannel(Box<SlackChannel>),
+    Outbox(crate::outbox::OutboxUpdate),
+    /// A message was scheduled for this Unix time.
+    Scheduled(i64),
+    /// Matches in one conversation, newest first: (author, time, text).
+    SearchResults {
+        channel_id: String,
+        /// What was asked, to drop a late answer to something else.
+        query: String,
+        hits: Vec<SearchHit>,
+    },
+    /// Slash commands of the workspace, as (name, description).
+    SlashCommands(Vec<(String, String)>),
+    MessageDeleted {
+        channel_id: String,
+        message_id: String,
+    },
     ChannelCanvasUpdated {
         channel_id: String,
         canvas: CanvasDoc,
@@ -90,6 +485,26 @@ pub enum BackendUpdate {
     },
     HuddleSnapshot(HuddleSnapshot),
     HuddleLeft,
+    /// Past huddles, newest first: `scanned` of `total` conversations were
+    /// looked at, `failed` of them could not be read.
+    Calls {
+        calls: Vec<CallEntry>,
+        scanned: usize,
+        total: usize,
+        failed: usize,
+        error: Option<String>,
+    },
+    /// Your notifications are paused, or no longer are.
+    Snoozed(bool),
+    Own(crate::own::OwnUpdate),
+    /// New profile photos are available in [`crate::avatars`].
+    AvatarsLoaded,
+    /// The real workspace behind the current credentials.
+    WorkspaceLoaded {
+        name: String,
+        domain: String,
+    },
+    Threads(crate::threads::ThreadsUpdate),
     Error(String),
 }
 
@@ -108,6 +523,9 @@ impl BackendHandle {
 /// Spawn a dedicated multi-threaded Tokio runtime running the Stream Chat WS/REST
 /// client and Stream Video SFU Huddle manager, keeping the GPUI main thread 100% non-blocking.
 pub fn spawn_backend(initial_user_id: String) -> BackendHandle {
+    if let Some(cfg) = crate::slack_service::SlackConfig::from_env() {
+        return crate::slack_service::spawn_slack_backend(cfg);
+    }
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<BackendCommand>();
     let (update_tx, update_rx) = async_channel::unbounded::<BackendUpdate>();
@@ -324,6 +742,39 @@ async fn run_backend_loop(
                             let _ = join_tx.send((join_gen, channel_id, res));
                         });
                     }
+                    BackendCommand::UploadFile { .. }
+                    | BackendCommand::UploadFiles { .. }
+                    | BackendCommand::DeleteMessage { .. }
+                    | BackendCommand::LoadEmojis { .. }
+                    | BackendCommand::ScheduleMessage { .. }
+                    | BackendCommand::SearchChannel { .. }
+                    | BackendCommand::MarkRead { .. }
+                    | BackendCommand::DmVisible { .. }
+                    | BackendCommand::SelectChannelAt { .. } => {}
+                    // There is no huddle history to read here.
+                    BackendCommand::Action(Action::Calls { .. }) => {
+                        let _ = update_tx
+                            .send(BackendUpdate::Calls {
+                                calls: Vec::new(),
+                                scanned: 0,
+                                total: 0,
+                                failed: 0,
+                                error: None,
+                            })
+                            .await;
+                    }
+                    BackendCommand::Action(Action::Threads(_)) => {
+                        let failed = crate::threads::ThreadsUpdate::LoadFailed(
+                            "indisponible hors de Slack".into(),
+                        );
+                        let _ = update_tx.send(BackendUpdate::Threads(failed)).await;
+                    }
+                    BackendCommand::Action(Action::Saved(crate::saved::SavedAction::List { seq })) => {
+                        let result = Err("Disponible avec un compte Slack uniquement".into());
+                        let update = crate::saved::SavedUpdate::List { seq, result };
+                        let _ = update_tx.send(BackendUpdate::Saved(update)).await;
+                    }
+                    BackendCommand::Action(_) => {}
                     BackendCommand::LeaveHuddle => {
                         huddle_gen = huddle_gen.wrapping_add(1);
                         if let Some(h) = active_huddle.take() {

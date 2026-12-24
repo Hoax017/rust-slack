@@ -8,8 +8,9 @@ anyhow.workspace = true
 cpal.workspace = true
 getstream.workspace = true
 ringbuf.workspace = true
+serde_json.workspace = true
 stream-chat-rs = { path = "../stream-chat-rs" }
-tokio.workspace = true
+tokio = { workspace = true, features = ["process", "io-util"] }
 tracing.workspace = true
 
 [dev-dependencies]

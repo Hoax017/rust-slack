@@ -1,18 +1,23 @@
-use crate::app::{NavTab, RightPane, SlackApp};
+use crate::app::{NavTab, SlackApp};
+use crate::main_view::has_unread;
 use crate::components::{avatar_badge, mono_icon, user_avatar};
 use gpui::{Context, FontWeight, SharedString, div, prelude::*, px, rgb, rgba};
+
+/// What a rail icon carries in its corner.
+#[derive(Clone, Copy, PartialEq)]
+enum Mark {
+    None,
+    Dot,
+    Count(u32),
+}
 
 impl SlackApp {
     pub fn render_rail(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
         let ws = self.active_workspace();
         let me = self.current_user_profile();
-        let total_dm_unreads: u32 = self
-            .channels
-            .iter()
-            .filter(|c| c.kind == fast_slack_core::ChannelKind::Dm)
-            .map(|c| c.unread_count)
-            .sum();
+        let badge = self.activity_badge();
+        let unread = has_unread(&self.channels);
 
         div()
             .w(px(70.0)) // Exact Slack IA4 p-tab_rail width
@@ -22,19 +27,24 @@ impl SlackApp {
             .flex()
             .flex_col()
             .items_center()
-            .justify_between()
             .pt_1()
             .pb_3()
-            // Top: Workspace Switcher badge + Primary App Switcher monochrome SVGs
+            // Top: workspace tile and views; scrolls on a short window
             .child(
                 div()
+                    .id("rail-views")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap_3p5()
+                    .gap_2p5()
                     .child(
                         avatar_badge(ws.short_name.clone(), ws.accent_hex, 36.0, 8.0, 14.0)
                             .id("workspace-switcher-btn")
+                            .flex_none()
                             .when(self.workspace_menu_open, |d| {
                                 d.border_2().border_color(rgb(0xFFFFFF))
                             })
@@ -48,116 +58,119 @@ impl SlackApp {
                                 cx.notify();
                             })),
                     )
-                    .child(self.rail_nav_item(
+                    .child(self.rail_item(
+                        "rail-slackbot",
+                        "icons/rail/slackbot.svg",
+                        "Slackbot",
+                        false,
+                        Mark::None,
+                        |this, cx| this.open_slackbot(cx),
+                        cx,
+                    ))
+                    .child(self.rail_view(
                         "rail-home",
-                        "icons/home.svg",
-                        "icons/home-filled.svg",
-                        "Home",
+                        "icons/rail/home.svg",
+                        "Accueil",
                         NavTab::Home,
-                        0,
+                        if unread { Mark::Dot } else { Mark::None },
                         cx,
                     ))
-                    .child(self.rail_nav_item(
+                    .child(self.rail_view(
                         "rail-dms",
-                        "icons/dms.svg",
-                        "icons/dms-filled.svg",
-                        "DMs",
+                        "icons/rail/dms.svg",
+                        "Messages directs",
                         NavTab::Dms,
-                        total_dm_unreads,
+                        Mark::None,
                         cx,
                     ))
-                    .child(self.rail_nav_item(
+                    .child(self.rail_view(
                         "rail-activity",
-                        "icons/bell.svg",
-                        "icons/bell.svg",
-                        "Activity",
+                        "icons/rail/activity.svg",
+                        "Activité",
                         NavTab::Activity,
-                        0,
+                        if badge > 0 { Mark::Count(badge) } else { Mark::None },
                         cx,
                     ))
-                    .child(self.rail_nav_item(
-                        "rail-canvases",
-                        "icons/canvas.svg",
-                        "icons/canvas.svg",
-                        "Files",
-                        NavTab::Canvases,
-                        0,
+                    .child(self.rail_view(
+                        "rail-files",
+                        "icons/rail/files.svg",
+                        "Fichiers",
+                        NavTab::Files,
+                        Mark::None,
                         cx,
                     ))
-                    .child(
-                        div()
-                            .id("rail-more")
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap_0p5()
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_quick_switcher(window, cx);
-                            }))
-                            .child(
-                                div()
-                                    .size(px(36.0))
-                                    .rounded(px(8.0))
-                                    .hover(|s| s.bg(t.rail_hover_bg))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child(mono_icon("icons/more.svg", 20.0, t.rail_text_muted)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(t.rail_text_muted)
-                                    .child("More"),
-                            ),
-                    ),
+                    .child(self.rail_view(
+                        "rail-lists",
+                        "icons/rail/lists.svg",
+                        "Listes de tâches",
+                        NavTab::Lists,
+                        Mark::None,
+                        cx,
+                    ))
+                    .child(self.rail_item(
+                        "rail-agents",
+                        "icons/rail/agents.svg",
+                        "Agents et outils",
+                        false,
+                        Mark::None,
+                        |this, cx| this.open_workspace_page(cx),
+                        cx,
+                    )),
             )
-            // Bottom: Circular + button, Circular Theme (Moon/Sun) button, and 36x36 User Avatar
+            // Bottom: create, light/dark, and your avatar
             .child(
                 div()
+                    .flex_none()
+                    .pt_2()
                     .flex()
                     .flex_col()
                     .items_center()
                     .gap_2p5()
                     .child(
                         div()
-                            .id("rail-add-btn")
+                            .id("rail-create-btn")
                             .size(px(34.0))
                             .rounded_full()
-                            .bg(rgba(0xFFFFFF1F))
+                            .bg(if self.create.open {
+                                rgba(0xFFFFFFE6)
+                            } else {
+                                rgba(0xFFFFFF18)
+                            })
                             .flex()
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .hover(|s| s.bg(rgba(0xFFFFFF30)))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_quick_switcher(window, cx);
-                            }))
-                            .child(mono_icon("icons/plus.svg", 17.0, t.rail_text)),
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_create_menu(cx)))
+                            .child(if self.create.open {
+                                mono_icon("icons/close.svg", 16.0, rgb(0x1D1C1D))
+                            } else {
+                                mono_icon("icons/plus.svg", 18.0, t.rail_text)
+                            }),
                     )
                     .child(
                         div()
-                            .id("rail-theme-btn")
+                            .id("rail-focus-btn")
                             .size(px(34.0))
                             .rounded_full()
-                            .bg(rgba(0xFFFFFF18))
+                            .bg(if self.focused() {
+                                rgba(0xFFFFFFEE)
+                            } else {
+                                rgba(0xFFFFFF18)
+                            })
                             .flex()
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .hover(|s| s.bg(rgba(0xFFFFFF2C)))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_theme(cx);
-                            }))
+                            .tooltip(|_, cx| gpui::AppContext::new(cx, |_| crate::focus_mode::FocusTip).into())
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_focus(cx)))
                             .child(mono_icon(
-                                if t.is_dark {
-                                    "icons/moon.svg"
+                                "icons/moon-stars.svg",
+                                17.0,
+                                if self.focused() {
+                                    rgb(0x1D1C1D).into()
                                 } else {
-                                    "icons/sun.svg"
+                                    t.rail_text
                                 },
-                                16.0,
-                                t.rail_text_muted,
                             )),
                     )
                     .child(
@@ -165,52 +178,82 @@ impl SlackApp {
                             .id("rail-user-avatar")
                             .relative()
                             .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.profile_menu_open = !this.profile_menu_open;
-                                this.workspace_menu_open = false;
-                                cx.notify();
-                            }))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_profile_menu(cx)))
                             .child(
                                 div()
                                     .absolute()
                                     .right(px(-3.0))
                                     .bottom(px(-3.0))
-                                    .size(px(12.0))
+                                    .size(px(if self.snoozed { 15.0 } else { 12.0 }))
                                     .rounded_full()
                                     .bg(t.presence_green)
                                     .border_2()
-                                    .border_color(t.rail_bg),
+                                    .border_color(t.rail_bg)
+                                    // Hollow once Slack says you are away.
+                                    .when(self.profile.presence.is_some_and(|p| p.away), |d| {
+                                        d.bg(t.rail_bg).border_color(t.rail_text_muted)
+                                    })
+                                    .when(self.snoozed, |d| {
+                                        d.flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .text_size(px(10.0))
+                                            .line_height(px(10.0))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(rgb(0xFFFFFF))
+                                            .child("z")
+                                    }),
                             ),
                     ),
             )
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn rail_nav_item(
+    fn rail_view(
         &self,
         id: &'static str,
-        icon_outline: &'static str,
-        icon_filled: &'static str,
+        icon: &'static str,
         label: &'static str,
-        tab: NavTab,
-        badge: u32,
+        view: NavTab,
+        mark: Mark,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let active = self.active_nav == tab;
+        self.rail_item(
+            id,
+            icon,
+            label,
+            self.active_nav == view,
+            mark,
+            move |this, cx| this.open_view(view, cx),
+            cx,
+        )
+    }
+
+    /// A thin icon on a tile, its label wrapping underneath.
+    #[allow(clippy::too_many_arguments)]
+    fn rail_item(
+        &self,
+        id: &'static str,
+        icon: &'static str,
+        label: &'static str,
+        active: bool,
+        mark: Mark,
+        on_click: impl Fn(&mut SlackApp, &mut Context<SlackApp>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let t = self.theme;
+        let color = if active { t.rail_text } else { t.rail_text_muted };
 
         div()
             .id(id)
+            .flex_none()
+            .w(px(68.0))
             .flex()
             .flex_col()
             .items_center()
             .gap_0p5()
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.active_nav = tab;
-                if tab == NavTab::Canvases {
-                    this.right_pane = RightPane::Canvas;
-                }
+                on_click(this, cx);
                 cx.notify();
             }))
             .child(
@@ -218,55 +261,62 @@ impl SlackApp {
                     .relative()
                     .size(px(36.0))
                     .rounded(px(8.0))
-                    .bg(if active {
-                        t.rail_active_bg
-                    } else {
-                        rgba(0x00000000).into()
-                    })
-                    .hover(|s| s.bg(t.rail_hover_bg))
+                    .when(active, |d| d.bg(t.rail_active_bg))
+                    .when(!active, |d| d.hover(|s| s.bg(t.rail_hover_bg)))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(mono_icon(
-                        if active { icon_filled } else { icon_outline },
-                        20.0,
-                        if active { t.rail_text } else { t.rail_text_muted },
-                    ))
-                    .when(badge > 0, |d| {
+                    .child(mono_icon(icon, 20.0, color))
+                    .when(mark == Mark::Dot, |d| {
                         d.child(
                             div()
                                 .absolute()
-                                .top(px(-4.0))
-                                .right(px(-6.0))
-                                .h(px(18.0))
-                                .px(px(5.0))
+                                .top(px(3.0))
+                                .right(px(3.0))
+                                .size(px(8.0))
                                 .rounded_full()
-                                .bg(t.mention_red)
-                                .border_2()
-                                .border_color(t.rail_bg)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_size(px(10.0))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(rgb(0xFFFFFF))
-                                .child(badge.to_string()),
+                                .bg(t.rail_text),
                         )
-                    }),
+                    })
+                    .when_some(
+                        match mark {
+                            Mark::Count(n) => Some(n),
+                            _ => None,
+                        },
+                        |d, n| {
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .top(px(0.0))
+                                    .right(px(-8.0))
+                                    .h(px(16.0))
+                                    .px(px(5.0))
+                                    .rounded_full()
+                                    .bg(t.mention_red)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(10.0))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(rgb(0xFFFFFF))
+                                    .child(n.to_string()),
+                            )
+                        },
+                    ),
             )
             .child(
                 div()
+                    .w_full()
+                    .px(px(2.0))
+                    .text_center()
                     .text_size(px(11.0))
+                    .line_height(px(13.0))
                     .font_weight(if active {
                         FontWeight::BOLD
                     } else {
                         FontWeight::NORMAL
                     })
-                    .text_color(if active {
-                        t.rail_text
-                    } else {
-                        t.rail_text_muted
-                    })
+                    .text_color(color)
                     .child(label),
             )
     }
@@ -277,6 +327,7 @@ impl SlackApp {
 
         div()
             .id("workspace-popover-backdrop")
+            .occlude()
             .absolute()
             .inset_0()
             .on_click(cx.listener(|this, _, _, cx| {
@@ -377,133 +428,6 @@ impl SlackApp {
                                     }),
                             )
                     })),
-            )
-    }
-
-    pub fn render_profile_popover(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = self.theme;
-        let me = self.current_user_profile();
-        let active_uid = self.current_user_id.as_str();
-
-        div()
-            .id("profile-popover-backdrop")
-            .absolute()
-            .inset_0()
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.profile_menu_open = false;
-                cx.notify();
-            }))
-            .child(
-                div()
-                    .id("profile-popover")
-                    .absolute()
-                    .left(px(74.0))
-                    .bottom(px(14.0))
-                    .w(px(276.0))
-                    .bg(t.surface_bg)
-                    .border_1()
-                    .border_color(t.border)
-                    .rounded(px(10.0))
-                    .shadow_lg()
-                    .py_2()
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(
-                        div()
-                            .px_3()
-                            .pb_2p5()
-                            .border_b_1()
-                            .border_color(t.border_subtle)
-                            .flex()
-                            .items_center()
-                            .gap_2p5()
-                            .child(user_avatar(
-                                &me.id,
-                                me.initials.clone(),
-                                me.avatar_color,
-                                36.0,
-                                7.0,
-                                13.0,
-                            ))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .text_size(px(14.0))
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(t.text_primary)
-                                            .child(me.name.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .text_color(t.text_muted)
-                                            .child(format!("{} {}", me.status_emoji, me.status_text)),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .px_3()
-                            .pt_2()
-                            .pb_1()
-                            .text_size(px(11.0))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(t.text_muted)
-                            .child("SWITCH CLIENT PROFILE"),
-                    )
-                    .children(
-                        [
-                            ("neevash", "Neevash", "Building @stream_agents"),
-                            ("deven", "Deven Joshi", "Developer Relations Lead"),
-                            ("alice", "Alice Chen", "Staff Systems Engineer"),
-                            ("bob", "Bob Martinez", "Principal Designer"),
-                        ]
-                        .into_iter()
-                        .map(|(uid, name, role)| {
-                            let uid_s = uid.to_string();
-                            let selected = uid == active_uid;
-                            div()
-                                .id(SharedString::from(format!("prof-switch-{uid}")))
-                                .px_3()
-                                .py_1p5()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .cursor_pointer()
-                                .hover(|s| s.bg(t.surface_hover))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.switch_profile(uid_s.clone(), cx);
-                                }))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .child(
-                                            div()
-                                                .text_size(px(14.0))
-                                                .text_color(t.text_primary)
-                                                .child(name),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(12.0))
-                                                .text_color(t.text_muted)
-                                                .child(role),
-                                        ),
-                                )
-                                .when(selected, |d| {
-                                    d.child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(t.presence_green)
-                                            .child("Active"),
-                                    )
-                                })
-                        }),
-                    ),
             )
     }
 }

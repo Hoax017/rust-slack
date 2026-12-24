@@ -41,7 +41,10 @@ pub fn user_avatar(
     radius_px: f32,
     font_px: f32,
 ) -> Div {
-    if let Some(asset_path) = avatar_asset_for_user(user_id) {
+    let photo: Option<gpui::ImageSource> = fast_slack_core::avatars::photo(user_id)
+        .map(Into::into)
+        .or_else(|| avatar_asset_for_user(user_id).map(Into::into));
+    if let Some(source) = photo {
         div()
             .size(px(size_px))
             .rounded(px(radius_px))
@@ -55,7 +58,7 @@ pub fn user_avatar(
                     .rounded(px(radius_px))
                     .overflow_hidden()
                     .child(
-                        img(asset_path)
+                        img(source)
                             .size_full()
                             .rounded(px(radius_px))
                             .object_fit(ObjectFit::Cover),

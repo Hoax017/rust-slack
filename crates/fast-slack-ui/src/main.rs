@@ -1,16 +1,46 @@
+mod activity_view;
 mod app;
 mod assets;
+mod calls_view;
 mod components;
 mod composer;
+mod conversation_menu;
+mod create_menu;
+mod dm_header;
+mod dm_list;
+mod emoji_picker;
+mod extras;
+mod files;
+mod files_view;
+mod clip_window;
+mod conv_files;
+mod date_menu;
+mod focus_mode;
+mod huddle_window;
+mod links;
+mod lists_view;
+mod video_window;
+mod voice;
+mod login;
+mod main_view;
 mod markdown;
 mod message_feed;
+mod outbox;
 mod quick_switcher;
+mod profile_menu;
 mod rail;
+mod schedule_modal;
+mod search_pane;
+mod rail_icons;
 mod right_pane;
+mod section_menu;
 mod sidebar;
+mod sidebar_drag;
 mod text_input;
 mod theme;
+mod threads_view;
 mod top_bar;
+mod viewer;
 
 use app::SlackApp;
 use assets::SlackAssets;
@@ -28,7 +58,8 @@ struct CliArgs {
 }
 
 fn parse_args() -> CliArgs {
-    let mut profile = "neevash".to_string();
+    // The demo seed profiles (with their photos) are opt-in through `--profile`.
+    let mut profile = "me".to_string();
     let mut bench_scroll = false;
     let mut bounds: Option<(f32, f32, f32, f32)> = None;
     let mut demo_send: Option<(u64, String)> = None;
@@ -78,6 +109,47 @@ fn parse_args() -> CliArgs {
 }
 
 fn main() {
+    if std::env::args().any(|a| a == "--logout") {
+        let session = fast_slack_core::slack_session::delete();
+        let oauth = fast_slack_core::slack_oauth::logout();
+        login::forget_browser_data();
+        match session.or(oauth) {
+            Ok(()) => println!("Déconnecté."),
+            Err(e) => eprintln!("{e:#}"),
+        }
+        return;
+    }
+    if std::env::args().any(|a| a == "--login") {
+        login::run();
+    }
+    // Likewise for the huddle window, started by the backend.
+    if std::env::args().any(|a| a == "--huddle") {
+        huddle_window::run(false);
+    }
+    if std::env::args().any(|a| a == "--huddle-probe") {
+        huddle_window::run(true);
+    }
+    // And for the video player: it is only ever given a player address.
+    if std::env::args().nth(1).as_deref() == Some("--video") {
+        video_window::run(&std::env::args().nth(2).unwrap_or_default());
+    }
+    // The clip recorder, given the file to write.
+    if std::env::args().nth(1).as_deref() == Some("--clip")
+        && let Some(file) = std::env::args_os().nth(2)
+    {
+        clip_window::run(std::path::Path::new(&file));
+    }
+    if std::env::args().nth(1).as_deref() == Some("--play")
+        && let Some(file) = std::env::args_os().nth(2)
+    {
+        clip_window::play(std::path::Path::new(&file));
+    }
+    // The sign-in window has its own event loop, so it runs as a child process
+    // of the same binary (which also keeps Keychain access to one program).
+    if login::needed() && !login::sign_in() {
+        eprintln!("Connexion annulée.");
+        return;
+    }
     let CliArgs {
         profile,
         bench_scroll,
@@ -93,7 +165,7 @@ fn main() {
         )
         .init();
 
-    let title = format!("Rust Slack — Stream HQ ({profile})");
+    let title = "Rust Slack".to_string();
 
     Application::new().with_assets(SlackAssets).run(move |cx: &mut App| {
         let bounds = match bounds_override {
@@ -116,6 +188,7 @@ fn main() {
             },
             move |window, cx| {
                 let app = cx.new(|cx| SlackApp::new(profile_clone, bench_scroll, demo_send_clone, demo_tour, cx));
+                app.update(cx, |app, cx| app.watch_window(window, cx));
                 let fh = app.read(cx).focus_handle.clone();
                 window.focus(&fh);
                 app

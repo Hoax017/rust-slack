@@ -109,6 +109,8 @@ pub struct UserProfile {
     pub avatar_color: u32,
     pub initials: String,
     pub online: bool,
+    /// Account closed: its name is shown struck through.
+    pub deactivated: bool,
 }
 
 impl UserProfile {
@@ -140,6 +142,7 @@ impl UserProfile {
             avatar_color,
             initials,
             online,
+            deactivated: false,
         }
     }
 
@@ -154,6 +157,7 @@ impl UserProfile {
             avatar_color: stable_avatar_color(id),
             initials: compute_initials(id),
             online: false,
+            deactivated: false,
         }
     }
 }
@@ -181,6 +185,29 @@ pub struct SlackMessage {
     pub reply_count: u32,
     pub reactions: Vec<MessageReaction>,
     pub pending: bool,
+    /// Cards of the links Slack unfurled.
+    pub previews: Vec<LinkPreview>,
+    pub edited: bool,
+}
+
+/// What Slack knows of a link in a message. Missing strings are empty.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LinkPreview {
+    /// Always `http` or `https`.
+    pub url: String,
+    pub title: String,
+    pub author: String,
+    pub service: String,
+    pub service_icon: String,
+    pub text: String,
+    pub image: String,
+    pub width: u32,
+    pub height: u32,
+    /// The picture spans the card, rather than sitting beside the text.
+    pub large: bool,
+    pub video: bool,
+    /// Player page of a YouTube or Vimeo video, see `video::embed_url`.
+    pub embed: String,
 }
 
 impl SlackMessage {
@@ -254,6 +281,8 @@ impl SlackMessage {
             reply_count: msg.reply_count,
             reactions,
             pending: false,
+            previews: Vec::new(),
+            edited: false,
         }
     }
 }
@@ -268,7 +297,12 @@ pub struct SlackChannel {
     pub workspace_id: String,
     pub topic: String,
     pub starred: bool,
+    /// Custom sidebar section: (position, name).
+    pub section: Option<(usize, String)>,
+    /// Non-zero when unread: bold in the sidebar.
     pub unread_count: u32,
+    /// Number on the red badge: mentions, or messages of a DM.
+    pub mention_count: u32,
     pub member_ids: Vec<String>,
     pub messages: Vec<SlackMessage>,
     pub threads: HashMap<String, Vec<SlackMessage>>,
@@ -363,7 +397,9 @@ impl SlackChannel {
             workspace_id,
             topic,
             starred,
+            section: None,
             unread_count,
+            mention_count: if kind == ChannelKind::Dm { unread_count } else { 0 },
             member_ids,
             messages,
             threads: HashMap::new(),
@@ -379,8 +415,145 @@ impl SlackChannel {
         self.member_ids
             .iter()
             .find(|id| id.as_str() != current_user_id)
+            // The DM with yourself: you are the only member.
+            .or_else(|| self.member_ids.iter().next().filter(|_| self.member_ids.len() == 1))
             .map(|s| s.as_str())
     }
+}
+
+/// Starts a line of a message's text that stands for an audio clip.
+pub const AUDIO_MARK: char = '\u{E000}';
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AudioClip {
+    pub url: String,
+    pub seconds: f32,
+    /// Loudness, 0 to 100.
+    pub wave: Vec<u8>,
+    /// File name of an audio attachment; empty for a voice message.
+    pub name: String,
+}
+
+impl AudioClip {
+    pub fn to_line(&self) -> String {
+        let wave: Vec<String> = self.wave.iter().map(u8::to_string).collect();
+        let name = self.name.replace(['\n', '\r'], " ");
+        format!(
+            "{AUDIO_MARK}{}|{}|{}|{name}",
+            self.url,
+            self.seconds,
+            wave.join(",")
+        )
+    }
+
+    pub fn from_line(line: &str) -> Option<Self> {
+        let mut parts = line.strip_prefix(AUDIO_MARK)?.splitn(4, '|');
+        Some(Self {
+            url: parts.next()?.to_string(),
+            seconds: parts.next()?.parse().ok()?,
+            wave: parts.next()?.split(',').filter_map(|v| v.parse().ok()).collect(),
+            name: parts.next().unwrap_or_default().to_string(),
+        })
+    }
+}
+
+/// Starts a line of a message's text that stands for an attached file.
+pub const FILE_MARK: char = '\u{E001}';
+const FIELD: char = '\u{1F}';
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FileAttachment {
+    pub name: String,
+    /// Slack's `pretty_type`.
+    pub kind: String,
+    /// Page opened by a click.
+    pub permalink: String,
+    /// Address of the bytes; a path for a file still being sent.
+    pub download: String,
+    /// Preview picture, if Slack made one; a path for an image being sent.
+    pub thumb: String,
+    pub width: u32,
+    pub height: u32,
+    /// Bytes; 0 when unknown.
+    pub size: u64,
+    /// Length of a video, 0 when unknown.
+    pub seconds: u32,
+}
+
+impl FileAttachment {
+    pub fn to_line(&self) -> String {
+        let clean = |s: &str| s.replace(['\n', '\r', FIELD], " ");
+        let fields = [
+            clean(&self.name),
+            clean(&self.kind),
+            clean(&self.permalink),
+            clean(&self.download),
+            clean(&self.thumb),
+            self.width.to_string(),
+            self.height.to_string(),
+            self.size.to_string(),
+            self.seconds.to_string(),
+        ];
+        format!("{FILE_MARK}{}", fields.join(&FIELD.to_string()))
+    }
+
+    pub fn from_line(line: &str) -> Option<Self> {
+        let mut parts = line.strip_prefix(FILE_MARK)?.split(FIELD);
+        let mut next = || parts.next().map(str::to_string);
+        Some(Self {
+            name: next()?,
+            kind: next()?,
+            permalink: next()?,
+            download: next()?,
+            thumb: next()?,
+            width: next()?.parse().ok()?,
+            height: next()?.parse().ok()?,
+            // Lines written before the size was kept have none.
+            size: next().and_then(|s| s.parse().ok()).unwrap_or(0),
+            seconds: next().and_then(|s| s.parse().ok()).unwrap_or(0),
+        })
+    }
+
+    pub fn is_video(&self) -> bool {
+        self.name.rsplit_once('.').is_some_and(|(_, e)| {
+            ["mp4", "mov", "webm", "m4v"].iter().any(|v| e.eq_ignore_ascii_case(v))
+        })
+    }
+
+    /// What the grey square of a file card says.
+    pub fn badge(&self) -> String {
+        if self.kind == "Binaire" {
+            return "01".into();
+        }
+        let extension = self
+            .name
+            .rsplit_once('.')
+            .map(|(_, e)| e)
+            .filter(|e| !e.is_empty() && e.len() <= 4);
+        extension
+            .unwrap_or(&self.kind)
+            .chars()
+            .take(4)
+            .collect::<String>()
+            .to_uppercase()
+    }
+}
+
+/// A message's text with its audio clips and files named rather than encoded.
+pub fn plain_text(text: &str) -> String {
+    let lines: Vec<String> = text
+        .lines()
+        .map(|l| {
+            if l.starts_with(AUDIO_MARK) {
+                "🎤 Message vocal".to_string()
+            } else if let Some(file) = FileAttachment::from_line(l) {
+                format!("📎 {}", file.name)
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
+    lines.join("\n")
 }
 
 pub fn reaction_emoji(kind: &str) -> &str {
@@ -396,7 +569,7 @@ pub fn reaction_emoji(kind: &str) -> &str {
         "check" | "white_check_mark" => "✅",
         "crab" => "🦀",
         "zap" => "⚡",
-        _ => "✨",
+        other => crate::shortcode::emoji_char(other).unwrap_or("✨"),
     }
 }
 
@@ -405,7 +578,7 @@ fn parse_hex_color(s: &str) -> Option<u32> {
     u32::from_str_radix(hex, 16).ok()
 }
 
-fn compute_initials(name: &str) -> String {
+pub(crate) fn compute_initials(name: &str) -> String {
     let parts: Vec<&str> = name.split_whitespace().collect();
     match parts.as_slice() {
         [] => "?".into(),
@@ -437,7 +610,7 @@ pub(crate) fn parse_string_array(val: Option<&Value>) -> Option<Vec<String>> {
     })
 }
 
-fn format_timestamp(iso: &str) -> (String, String) {
+pub(crate) fn format_timestamp(iso: &str) -> (String, String) {
     if let Ok(dt) = DateTime::parse_from_rfc3339(iso) {
         let local = dt.with_timezone(&Local);
         let today = Local::now().date_naive();

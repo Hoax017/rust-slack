@@ -1,8 +1,21 @@
 use crate::app::{NavTab, RightPane, SlackApp};
 use crate::components::{icon_btn, mono_icon, user_avatar};
+use crate::extras::section_icon;
+use crate::sidebar_drag::{Dragged, Zone};
 use fast_slack_core::{BackendCommand, ChannelKind, SlackChannel};
 use fast_slack_huddle::HuddleSnapshot;
-use gpui::{Context, FontWeight, SharedString, div, prelude::*, px, rgb, rgba};
+use std::collections::BTreeMap;
+use gpui::{Context, FontWeight, MouseButton, SharedString, div, prelude::*, px, rgb, rgba};
+
+/// A closed section still lists what is unread, and the open conversation.
+fn shown(open: bool, unread_count: u32, active: bool) -> bool {
+    open || unread_count > 0 || active
+}
+
+/// Favorites are only listed under Favorites, which the DMs tab does not show.
+fn listed_below_favorites(starred: bool, sectioned: bool, dms_tab: bool) -> bool {
+    dms_tab || (!starred && !sectioned)
+}
 
 impl SlackApp {
     pub fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -14,6 +27,13 @@ impl SlackApp {
             .channels
             .iter()
             .filter(|c| c.workspace_id == ws_id)
+            // Muted conversations are hidden unless they need attention.
+            .filter(|c| {
+                self.active_nav == NavTab::Dms
+                    || c.mention_count > 0
+                    || c.id == self.active_channel_id
+                    || !self.notify_prefs.as_ref().is_some_and(|p| p.muted(&c.id))
+            })
             .collect();
 
         let starred: Vec<&SlackChannel> = ws_channels.iter().copied().filter(|c| c.starred).collect();
@@ -21,39 +41,99 @@ impl SlackApp {
         let channels_list: Vec<&SlackChannel> = ws_channels
             .iter()
             .copied()
+            .filter(|c| listed_below_favorites(c.starred, c.section.is_some(), false))
             .filter(|c| matches!(c.kind, ChannelKind::Public | ChannelKind::Private))
             .collect();
-        let dms: Vec<&SlackChannel> = ws_channels
+        // Channels keep their order; DMs follow, newest message first.
+        let recency = |c: &&SlackChannel| {
+            let latest = self.dm_latest.get(&c.id).copied().unwrap_or(0.0);
+            (c.kind == ChannelKind::Dm, std::cmp::Reverse(latest.to_bits()))
+        };
+        let mut dms: Vec<&SlackChannel> = ws_channels
             .iter()
             .copied()
             .filter(|c| c.kind == ChannelKind::Dm)
+            // The DMs tab lists every DM, sectioned or not.
+            .filter(|c| {
+                let dms_tab = self.active_nav == NavTab::Dms;
+                listed_below_favorites(c.starred, c.section.is_some(), dms_tab)
+            })
             .collect();
+
+        dms.sort_by_key(recency);
 
         let show_only_dms = self.active_nav == NavTab::Dms;
 
-        let starred_rows: Vec<_> = if !show_only_dms && self.starred_open {
-            starred
-                .iter()
-                .map(|c| self.channel_row("star", c, cx).into_any_element())
-                .collect()
-        } else {
-            Vec::new()
+        // While dragging, empty destinations are listed too.
+        let dragging = self.dragging.is_some() && cx.has_active_drag();
+        let mut sections: BTreeMap<(usize, String), Vec<&SlackChannel>> = BTreeMap::new();
+        for c in ws_channels.iter().copied().filter(|c| !c.starred) {
+            if let Some(section) = &c.section {
+                sections.entry(section.clone()).or_default().push(c);
+            }
+        }
+        if dragging {
+            for s in self.sections.iter().filter(|s| !s.stars) {
+                sections.entry((s.position, s.label.clone())).or_default();
+            }
+        }
+        let mut section_rows = Vec::new();
+        if !show_only_dms {
+            for ((position, name), mut members) in sections {
+                members.sort_by_key(recency);
+                let open = !self.closed_sections.contains(&name);
+                let mut block = Vec::new();
+                let key = name.clone();
+                let info = self
+                    .sections
+                    .iter()
+                    .find(|s| !s.stars && s.position == position && s.label == name);
+                // The label repeats a standard emoji that the icon already shows.
+                let title = info.map_or_else(|| name.clone(), |s| s.name.clone());
+                block.push(
+                    self.section_header(
+                        SharedString::from(format!("sec-custom-{position}")),
+                        SharedString::from(title),
+                        info.map(|s| section_icon(s, t.sidebar_text_muted)),
+                        open,
+                        cx,
+                        move |this| {
+                            if !this.closed_sections.remove(&key) {
+                                this.closed_sections.insert(key.clone());
+                            }
+                        },
+                    )
+                    .into_any_element(),
+                );
+                for c in members {
+                    if shown(open, c.unread_count, c.id == self.active_channel_id) {
+                        block.push(self.channel_row("sec", c, cx).into_any_element());
+                    }
+                }
+                let zone = info.map(|s| Zone::Section(s.clone()));
+                let id = SharedString::from(format!("zone-{position}"));
+                section_rows.push(self.drop_zone(id, zone, block, cx).into_any_element());
+                section_rows.push(div().flex_none().h(px(16.0)).into_any_element());
+            }
+        }
+
+        let rows = |ns: &'static str, list: &[&SlackChannel], open: bool, cx: &mut Context<Self>| {
+            list.iter()
+                .filter(|c| shown(open, c.unread_count, c.id == self.active_channel_id))
+                .map(|c| self.channel_row(ns, c, cx).into_any_element())
+                .collect::<Vec<_>>()
         };
-        let channel_rows: Vec<_> = if !show_only_dms && self.channels_open {
-            channels_list
-                .iter()
-                .map(|c| self.channel_row("ch", c, cx).into_any_element())
-                .collect()
-        } else {
+        let starred_rows = if show_only_dms {
             Vec::new()
-        };
-        let dm_rows: Vec<_> = if self.dms_open {
-            dms.iter()
-                .map(|c| self.channel_row("dm", c, cx).into_any_element())
-                .collect()
         } else {
-            Vec::new()
+            rows("star", &starred, self.starred_open, cx)
         };
+        let channel_rows = if show_only_dms {
+            Vec::new()
+        } else {
+            rows("ch", &channels_list, self.channels_open, cx)
+        };
+        let dm_rows = rows("dm", &dms, self.dms_open, cx);
 
         div()
             .w(px(260.0)) // Exact Slack IA4 sidebar default width
@@ -192,24 +272,18 @@ impl SlackApp {
                         .child(self.sidebar_quick_link(
                             "ql-threads",
                             "icons/reply.svg",
-                            "Threads",
+                            "Fils de discussion",
                             cx,
-                            |this, cx| {
-                                if let Some(ch) = this.active_channel()
-                                    && let Some(msg) = ch.messages.iter().find(|m| m.reply_count > 0)
-                                {
-                                    let mid = msg.id.clone();
-                                    this.open_thread(mid, cx);
-                                }
-                            },
+                            |this, cx| this.open_threads(cx),
                         ))
                         .child(self.sidebar_quick_link(
                             "ql-huddles",
                             "icons/headphones.svg",
-                            "Huddles",
+                            "Appels d'équipe",
                             cx,
                             |this, cx| {
-                                this.toggle_huddle_for_active_channel(cx);
+                                this.threads.open = false;
+                                this.open_calls(cx);
                             },
                         ))
                         .child(self.sidebar_quick_link(
@@ -217,7 +291,9 @@ impl SlackApp {
                             "icons/send-draft.svg",
                             "Drafts & sent",
                             cx,
-                            |_this, _cx| {},
+                            |this, cx| {
+                                this.open_outbox(crate::outbox::OutboxTab::Drafts, cx);
+                            },
                         ))
                         .child(self.sidebar_quick_link(
                             "ql-canvases",
@@ -225,7 +301,7 @@ impl SlackApp {
                             "Saved",
                             cx,
                             |this, cx| {
-                                this.toggle_canvas_pane(cx);
+                                this.open_view(crate::app::NavTab::Lists, cx);
                             },
                         ))
                         .child(self.sidebar_quick_link(
@@ -234,33 +310,41 @@ impl SlackApp {
                             "Directories",
                             cx,
                             |this, cx| {
-                                this.toggle_canvas_pane(cx);
+                                this.open_directory(cx);
                             },
                         ))
                         .child(div().my_2().h(px(1.0)).w_full().bg(t.sidebar_border))
                     })
                     // Starred section
-                    .when(!show_only_dms && !starred.is_empty(), |d| {
-                        d.child(self.section_header(
+                    .when(!show_only_dms && (!starred.is_empty() || dragging), |d| {
+                        let header = self.section_header(
                             "sec-starred",
                             "Starred",
+                            None,
                             self.starred_open,
                             cx,
                             |this| this.starred_open = !this.starred_open,
-                        ))
-                        .children(starred_rows)
-                        .child(div().h(px(10.0)))
+                        );
+                        let mut block = vec![header.into_any_element()];
+                        block.extend(starred_rows);
+                        d.child(self.drop_zone("zone-starred", Some(Zone::Favorites), block, cx))
+                            .child(div().flex_none().h(px(16.0)))
                     })
+                    .children(section_rows)
                     // Channels (public # + private lock unified like modern Slack)
                     .when(!show_only_dms, |d| {
-                        d.child(self.section_header(
+                        let header = self.section_header(
                             "sec-channels",
                             "Channels",
+                            None,
                             self.channels_open,
                             cx,
                             |this| this.channels_open = !this.channels_open,
-                        ))
-                        .children(channel_rows)
+                        );
+                        let mut block = vec![header.into_any_element()];
+                        block.extend(channel_rows);
+                        let zone = self
+                            .drop_zone("zone-channels", Some(Zone::Channels), block, cx)
                         .when(self.channels_open, |d| {
                             d.child(
                                 div()
@@ -298,18 +382,24 @@ impl SlackApp {
                                             .child("Add channels"),
                                     ),
                             )
-                        })
-                        .child(div().h(px(10.0)))
+                        });
+                        d.child(zone).child(div().flex_none().h(px(16.0)))
                     })
                     // Direct Messages
-                    .child(self.section_header(
-                        "sec-dms",
-                        "Direct messages",
-                        self.dms_open,
-                        cx,
-                        |this| this.dms_open = !this.dms_open,
-                    ))
-                    .children(dm_rows),
+                    .child({
+                        let header = self.section_header(
+                            "sec-dms",
+                            "Direct messages",
+                            None,
+                            self.dms_open,
+                            cx,
+                            |this| this.dms_open = !this.dms_open,
+                        );
+                        let mut block = vec![header.into_any_element()];
+                        block.extend(dm_rows);
+                        let zone = (!show_only_dms).then_some(Zone::Dms);
+                        self.drop_zone("zone-dms", zone, block, cx)
+                    }),
             )
             // Pinned bottom Slack Huddle Mini-Bar (sleek dark surface with monochrome icon controls)
             .when_some(self.active_huddle.as_ref(), |d, huddle| {
@@ -339,6 +429,9 @@ impl SlackApp {
             .text_color(t.sidebar_text)
             .cursor_pointer()
             .hover(|s| s.bg(t.sidebar_hover))
+            .when(id == "ql-threads" && self.threads.open, |d| {
+                d.bg(t.sidebar_active).text_color(t.sidebar_text_active)
+            })
             .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
             .child(mono_icon(icon_path, 16.0, t.sidebar_text_muted))
             .child(label)
@@ -346,15 +439,18 @@ impl SlackApp {
 
     fn section_header(
         &self,
-        id: &'static str,
-        title: &'static str,
+        id: impl Into<SharedString>,
+        title: impl Into<SharedString>,
+        icon: Option<gpui::Div>,
         open: bool,
         cx: &mut Context<Self>,
         toggle: impl Fn(&mut SlackApp) + 'static,
     ) -> impl IntoElement {
         let t = self.theme;
+        let title: SharedString = title.into();
         div()
-            .id(id)
+            .id(id.into())
+            .flex_none()
             .mx_2()
             .px_2()
             .h(px(28.0))
@@ -380,6 +476,7 @@ impl SlackApp {
                 13.0,
                 t.sidebar_text_muted,
             ))
+            .children(icon)
             .child(title)
     }
 
@@ -390,20 +487,42 @@ impl SlackApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let t = self.theme;
-        let is_active = ch.id == self.active_channel_id;
-        let has_unread = ch.unread_count > 0 && !is_active;
-        // Slack shows red count pill on DMs/mentions; regular channels use bold white text only
-        let show_red_pill = has_unread && ch.kind == ChannelKind::Dm;
+        let is_active = !self.threads.open && ch.id == self.active_channel_id;
+        // Focus mode: only what names you keeps its weight.
+        let has_unread = ch.unread_count > 0
+            && !is_active
+            && (!self.focused() || ch.mention_count > 0);
+        // Slack shows a red count on DMs and mentions; other unreads are only bold.
+        let show_red_pill = ch.mention_count > 0 && !is_active;
         let has_huddle = !ch.active_huddle_users.is_empty()
             || self
                 .active_huddle
                 .as_ref()
                 .is_some_and(|h| h.channel_id == ch.id);
         let cid = ch.id.clone();
+        let menu_cid = ch.id.clone();
+        let dragged = Dragged::of(ch, &self.sections);
+        let ghost = self.drag_ghost(ch);
+        let lifted = cx.has_active_drag() && self.dragging.as_deref() == Some(ch.id.as_str());
+        let app = cx.weak_entity();
 
         let peer_profile = ch
             .dm_peer_id(&self.current_user_id)
             .and_then(|pid| self.users.get(pid));
+        // Status emoji of the other person: text, or the image of a custom one.
+        let status = peer_profile
+            .filter(|_| ch.member_ids.len() <= 2)
+            .map(|u| u.status_emoji.as_str())
+            .filter(|e| !e.is_empty())
+            .and_then(|e| {
+                let slot = div().flex_none().text_size(px(14.0));
+                if e.starts_with(':') {
+                    let path = fast_slack_core::avatars::photo(e)?;
+                    Some(slot.child(gpui::img(path).size(px(16.0))))
+                } else {
+                    Some(slot.child(e.to_string()))
+                }
+            });
         let icon_color = if is_active || has_unread {
             t.sidebar_text_active
         } else {
@@ -412,8 +531,11 @@ impl SlackApp {
 
         div()
             .id(SharedString::from(format!("{ns}-{cid}")))
+            .flex_none()
             .mx_2()
             .px_2p5()
+            // Channels inside a custom section are indented under its title.
+            .when(ns == "sec", |d| d.pl(px(26.0)))
             .h(px(28.0))
             .rounded(px(6.0))
             .flex()
@@ -429,6 +551,21 @@ impl SlackApp {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.select_channel(cid.clone(), cx);
             }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_context_menu(menu_cid.clone(), event.position, window, cx);
+                }),
+            )
+            .when(lifted, |d| d.opacity(0.4))
+            .on_drag(dragged, move |dragged, _, _, cx| {
+                let _ = app.update(cx, |this, cx| {
+                    this.dragging = Some(dragged.channel_id.clone());
+                    cx.notify();
+                });
+                cx.new(|_| ghost.clone())
+            })
             .child(
                 div()
                     .flex_1()
@@ -444,6 +581,19 @@ impl SlackApp {
                         ChannelKind::Private => {
                             mono_icon("icons/lock.svg", 14.0, icon_color).into_any_element()
                         }
+                        // Group DMs show how many other people are in them.
+                        ChannelKind::Dm if ch.member_ids.len() > 2 => div()
+                            .flex_none()
+                            .size(px(20.0))
+                            .rounded(px(4.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(rgba(0xFFFFFF26))
+                            .text_size(px(11.0))
+                            .text_color(t.sidebar_text_active)
+                            .child((ch.member_ids.len() - 1).to_string())
+                            .into_any_element(),
                         ChannelKind::Dm => {
                             let uid = peer_profile.map(|u| u.id.as_str()).unwrap_or("");
                             let color = peer_profile.map(|u| u.avatar_color).unwrap_or(0x1264A3);
@@ -456,6 +606,12 @@ impl SlackApp {
                             } else {
                                 t.sidebar_bg
                             };
+                            // Slack's "z": their notifications are paused.
+                            let paused = if uid == self.current_user_id {
+                                self.snoozed
+                            } else {
+                                self.dms.paused.contains(uid)
+                            };
                             user_avatar(uid, initials, color, 20.0, 4.0, 10.0)
                                 .relative()
                                 .child(
@@ -463,7 +619,21 @@ impl SlackApp {
                                         .absolute()
                                         .right(px(-2.0))
                                         .bottom(px(-2.0))
-                                        .size(px(8.0))
+                                        .size(px(if paused { 11.0 } else { 8.0 }))
+                                        .when(paused, |d| {
+                                            d.flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .text_size(px(8.0))
+                                                .line_height(px(8.0))
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_color(if online {
+                                                    rgb(0xFFFFFF).into()
+                                                } else {
+                                                    t.sidebar_text_active
+                                                })
+                                                .child("z")
+                                        })
                                         .rounded_full()
                                         .bg(if online { t.presence_green } else { row_bg })
                                         .border_1()
@@ -478,11 +648,16 @@ impl SlackApp {
                     })
                     .child(
                         div()
-                            .flex_1()
+                            .when(status.is_none(), |d| d.flex_1())
                             .min_w_0()
                             .overflow_hidden()
                             .text_size(px(15.0))
                             .truncate()
+                            .when(
+                                ch.member_ids.len() <= 2
+                                    && peer_profile.is_some_and(|u| u.deactivated),
+                                |d| d.line_through(),
+                            )
                             .font_weight(if has_unread {
                                 FontWeight::BOLD
                             } else if is_active {
@@ -493,10 +668,11 @@ impl SlackApp {
                             .text_color(if is_active || has_unread {
                                 t.sidebar_text_active
                             } else {
-                                t.sidebar_text
+                                t.sidebar_text_muted
                             })
                             .child(ch.name.clone()),
-                    ),
+                    )
+                    .children(status),
             )
             .child(
                 div()
@@ -520,13 +696,13 @@ impl SlackApp {
                                 .text_size(px(11.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(rgb(0xFFFFFF))
-                                .child(ch.unread_count.to_string()),
+                                .child(ch.mention_count.to_string()),
                         )
                     }),
             )
     }
 
-    fn render_sidebar_huddle_bar(
+    pub(crate) fn render_sidebar_huddle_bar(
         &self,
         huddle: &HuddleSnapshot,
         cx: &mut Context<Self>,
@@ -563,6 +739,7 @@ impl SlackApp {
                     .justify_between()
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
+                        this.calls.open = false;
                         this.right_pane = RightPane::Huddle;
                         cx.notify();
                     }))
@@ -694,5 +871,26 @@ impl SlackApp {
                 this.backend.send(cmd.clone());
             }))
             .child(mono_icon(icon_path, 15.0, rgb(0xFFFFFF)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closed_sections_keep_unread_and_open_conversations() {
+        assert!(shown(true, 0, false));
+        assert!(!shown(false, 0, false));
+        assert!(shown(false, 1, false));
+        assert!(shown(false, 0, true));
+    }
+
+    #[test]
+    fn favorites_are_listed_once() {
+        assert!(listed_below_favorites(false, false, false));
+        assert!(!listed_below_favorites(true, false, false));
+        assert!(!listed_below_favorites(false, true, false));
+        assert!(listed_below_favorites(true, true, true));
     }
 }

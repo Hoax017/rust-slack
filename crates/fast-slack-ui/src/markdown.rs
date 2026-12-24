@@ -1,5 +1,38 @@
 use crate::theme::SlackTheme;
-use gpui::{AnyElement, FontWeight, div, prelude::*, px};
+use gpui::{AnyElement, FontWeight, div, img, prelude::*, px};
+use std::path::PathBuf;
+
+/// Splits a text around the custom emojis whose image has been downloaded.
+pub(crate) fn split_custom_emojis(text: &str) -> Vec<Result<PathBuf, String>> {
+    let mut out: Vec<Result<PathBuf, String>> = Vec::new();
+    let mut plain = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(':') {
+        let after = &rest[start + 1..];
+        let found = after.find(':').and_then(|end| {
+            fast_slack_core::avatars::photo(&rest[start..start + end + 2]).map(|p| (p, end))
+        });
+        plain.push_str(&rest[..start]);
+        match found {
+            Some((path, end)) => {
+                if !plain.is_empty() {
+                    out.push(Err(std::mem::take(&mut plain)));
+                }
+                out.push(Ok(path));
+                rest = &after[end + 1..];
+            }
+            None => {
+                plain.push(':');
+                rest = after;
+            }
+        }
+    }
+    plain.push_str(rest);
+    if !plain.is_empty() {
+        out.push(Err(plain));
+    }
+    out
+}
 
 /// Inline Slack Markdown token produced by [`parse_inline_spans`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -8,6 +41,7 @@ pub enum MdSpan {
     Bold(String),
     Code(String),
     Mention(String),
+    Link { label: String, url: String },
 }
 
 /// Lightweight zero-bloat inline Slack Markdown renderer:
@@ -24,6 +58,7 @@ pub fn render_markdown_body(text: &str, t: SlackTheme) -> impl IntoElement {
             let spans = parse_inline_spans(line);
             if spans.len() == 1
                 && let MdSpan::Text(plain) = &spans[0]
+                && split_custom_emojis(plain).iter().all(Result::is_err)
             {
                 return div()
                     .w_full()
@@ -39,8 +74,19 @@ pub fn render_markdown_body(text: &str, t: SlackTheme) -> impl IntoElement {
             for span in spans {
                 match span {
                     MdSpan::Text(s) => {
-                        for chunk in s.split_inclusive(' ') {
-                            children.push(div().child(chunk.to_string()).into_any_element());
+                        for part in split_custom_emojis(&s) {
+                            match part {
+                                Ok(path) => children.push(
+                                    img(path).size(px(20.0)).mx(px(1.0)).into_any_element(),
+                                ),
+                                Err(plain) => {
+                                    for chunk in plain.split_inclusive(' ') {
+                                        children.push(
+                                            div().child(chunk.to_string()).into_any_element(),
+                                        );
+                                    }
+                                }
+                            }
                         }
                     }
                     MdSpan::Bold(s) => children.push(
@@ -64,6 +110,31 @@ pub fn render_markdown_body(text: &str, t: SlackTheme) -> impl IntoElement {
                             .child(s)
                             .into_any_element(),
                     ),
+                    MdSpan::Link { label, url } => {
+                        let id = gpui::SharedString::from(format!("link-{}-{url}", children.len()));
+                        children.push(
+                            div()
+                                .id(id)
+                                .px_1()
+                                .rounded(px(3.0))
+                                .bg(gpui::rgba(0x1D9BD126))
+                                .text_color(t.link_blue)
+                                .cursor_pointer()
+                                .hover(|s| s.underline())
+                                // A bare address reads without its scheme.
+                                .child(if label == url {
+                                    let short = url.split_once("://").map_or(url.as_str(), |(_, r)| r);
+                                    format!("🔗 {}", short.trim_end_matches('/'))
+                                } else {
+                                    label
+                                })
+                                .on_click(move |_, _, cx| {
+                                    cx.stop_propagation();
+                                    cx.open_url(&url)
+                                })
+                                .into_any_element(),
+                        );
+                    }
                     MdSpan::Mention(s) => children.push(
                         div()
                             .mx(px(1.0))
@@ -95,9 +166,60 @@ pub fn render_markdown_body(text: &str, t: SlackTheme) -> impl IntoElement {
 pub fn parse_inline_spans(line: &str) -> Vec<MdSpan> {
     let mut out = Vec::new();
     let mut rest = line;
+    while let Some((start, end, label, url)) = find_link(rest) {
+        if start > 0 {
+            out.extend(parse_styles(&rest[..start]));
+        }
+        out.push(MdSpan::Link {
+            label: label.to_string(),
+            url: url.to_string(),
+        });
+        rest = &rest[end..];
+    }
+    if !rest.is_empty() || out.is_empty() {
+        out.extend(parse_styles(rest));
+    }
+    out
+}
+
+/// First link outside code: `[label](url)` or a bare URL, as
+/// (start, end, label, url).
+fn find_link(text: &str) -> Option<(usize, usize, &str, &str)> {
+    let web = |s: &str| s.starts_with("http://") || s.starts_with("https://");
+    let mut in_code = false;
+    for (i, c) in text.char_indices() {
+        let tail = &text[i..];
+        if c == '`' {
+            in_code = !in_code;
+        }
+        if in_code {
+            continue;
+        }
+        if c == '['
+            && let Some(mid) = tail.find("](")
+            && let Some(len) = tail[mid + 2..].find(')')
+            && web(&tail[mid + 2..mid + 2 + len])
+        {
+            let (label, url) = (&tail[1..mid], &tail[mid + 2..mid + 2 + len]);
+            return Some((i, i + mid + 2 + len + 1, label, url));
+        }
+        if c == 'h' && web(tail) && !text[..i].ends_with(char::is_alphanumeric) {
+            let len = tail.find(char::is_whitespace).unwrap_or(tail.len());
+            let url = tail[..len].trim_end_matches(['.', ',', ';', ':', '!', '?', ')', '*']);
+            return Some((i, i + url.len(), url, url));
+        }
+    }
+    None
+}
+
+/// Bold, code and mentions of a piece of line without links.
+fn parse_styles(line: &str) -> Vec<MdSpan> {
+    let mut out = Vec::new();
+    let mut rest = line;
 
     while !rest.is_empty() {
-        let next_bold = rest.find("**");
+        let bold = find_bold(rest);
+        let next_bold = bold.map(|b| b.0);
         let next_code = rest.find('`');
 
         let earliest = match (next_bold, next_code) {
@@ -116,18 +238,16 @@ pub fn parse_inline_spans(line: &str) -> Vec<MdSpan> {
             push_text_with_mentions(&rest[..idx], &mut out);
         }
 
-        if is_bold {
-            let after = &rest[idx + 2..];
-            if let Some(end) = after.find("**") {
-                out.push(MdSpan::Bold(after[..end].to_string()));
-                rest = &after[end + 2..];
-            } else {
-                push_text_with_mentions(&rest[idx..], &mut out);
-                break;
-            }
+        if let Some((_, marks, len)) = bold.filter(|_| is_bold) {
+            out.push(MdSpan::Bold(rest[idx + marks..idx + marks + len].to_string()));
+            rest = &rest[idx + 2 * marks + len..];
         } else {
             let after = &rest[idx + 1..];
-            if let Some(end) = after.find('`') {
+            // A doubled backtick: the first one is literal, not an empty pill.
+            if after.starts_with('`') {
+                push_text(&mut out, "`");
+                rest = after;
+            } else if let Some(end) = after.find('`') {
                 out.push(MdSpan::Code(after[..end].to_string()));
                 rest = &after[end + 1..];
             } else {
@@ -141,6 +261,32 @@ pub fn parse_inline_spans(line: &str) -> Vec<MdSpan> {
         out.push(MdSpan::Text(String::new()));
     }
     out
+}
+
+/// First `*bold*` (Slack) or `**bold**` span outside code, as
+/// (start, marker length, inner length).
+fn find_bold(text: &str) -> Option<(usize, usize, usize)> {
+    let mut in_code = false;
+    for (i, c) in text.char_indices() {
+        if c == '`' {
+            in_code = !in_code;
+        }
+        if c != '*' || in_code || text[..i].ends_with(|p: char| p.is_alphanumeric() || p == '*') {
+            continue;
+        }
+        let mark = if text[i..].starts_with("**") { "**" } else { "*" };
+        let after = &text[i + mark.len()..];
+        if after.starts_with(|n: char| n.is_whitespace() || n == '*') {
+            continue;
+        }
+        if let Some(end) = after.find(mark)
+            && !after[..end].ends_with(char::is_whitespace)
+            && !after[end + mark.len()..].starts_with(char::is_alphanumeric)
+        {
+            return Some((i, mark.len(), end));
+        }
+    }
+    None
 }
 
 fn push_text(out: &mut Vec<MdSpan>, s: &str) {
@@ -207,6 +353,34 @@ mod tests {
     }
 
     #[test]
+    fn links_are_split_out() {
+        assert_eq!(
+            parse_inline_spans("voir [la doc](https://a.fr/x) et https://b.fr."),
+            vec![
+                MdSpan::Text("voir ".into()),
+                MdSpan::Link {
+                    label: "la doc".into(),
+                    url: "https://a.fr/x".into()
+                },
+                MdSpan::Text(" et ".into()),
+                MdSpan::Link {
+                    label: "https://b.fr".into(),
+                    url: "https://b.fr".into()
+                },
+                MdSpan::Text(".".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn slack_bold() {
+        assert_eq!(
+            parse_inline_spans("*oui* 2*3*4"),
+            vec![MdSpan::Bold("oui".into()), MdSpan::Text(" 2*3*4".into())]
+        );
+    }
+
+    #[test]
     fn inline_code_spans() {
         assert_eq!(
             parse_inline_spans("Run `cargo test --workspace` cleanly"),
@@ -214,6 +388,18 @@ mod tests {
                 MdSpan::Text("Run ".into()),
                 MdSpan::Code("cargo test --workspace".into()),
                 MdSpan::Text(" cleanly".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn doubled_backtick_keeps_the_code_span() {
+        assert_eq!(
+            parse_inline_spans("+ ``compute` ok"),
+            vec![
+                MdSpan::Text("+ `".into()),
+                MdSpan::Code("compute".into()),
+                MdSpan::Text(" ok".into()),
             ]
         );
     }

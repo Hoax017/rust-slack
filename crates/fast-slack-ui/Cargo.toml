@@ -12,4 +12,11 @@ chrono.workspace = true
 fast-slack-core = { path = "../fast-slack-core" }
 fast-slack-huddle = { path = "../fast-slack-huddle" }
 gpui.workspace = true
+image = "0.25"
+muda = "0.17"
+serde_json.workspace = true
+emojis = "0.6"
+anyhow.workspace = true
+tao = "0.34"
+wry = "0.53"
 tracing-subscriber.workspace = true

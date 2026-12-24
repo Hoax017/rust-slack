@@ -1,3 +1,4 @@
+use gpui::Focusable as _;
 use crate::app::{RightPane, SlackApp};
 use crate::components::{icon_btn, mono_icon, user_avatar};
 use crate::markdown::render_markdown_body;
@@ -46,7 +47,7 @@ impl SlackApp {
             .flex()
             .flex_col()
             // 1. Channel / DM Header (49px, Slack IA4 layout)
-            .child(self.render_channel_header(ch, in_this_huddle, cx))
+            .child(self.render_channel_header(ch, in_this_huddle, window.viewport_size().height, cx))
             // 2. Signature Slack IA4 36px Channel Tabs / Bookmarks Bar
             .child(self.render_channel_tabs(cx))
             // Optional active-huddle banner when peer started a huddle in this channel
@@ -66,6 +67,7 @@ impl SlackApp {
                         .child(err.to_string()),
                 )
             })
+            .children(self.anchor_bar(cx))
             // 3. Scrollable Message Feed
             .child(self.render_feed_scroll(ch, cx))
             // 4. Typing indicator strip
@@ -80,6 +82,7 @@ impl SlackApp {
                     .text_color(t.text_muted)
                     .child(typing_label.unwrap_or_default()),
             )
+            .children(self.dm_paused_band())
             // 5. Slack-Exact Message Composer Card + bottom hint
             .child(self.render_composer(window, cx))
     }
@@ -88,6 +91,7 @@ impl SlackApp {
         &self,
         ch: Option<&SlackChannel>,
         in_this_huddle: bool,
+        window_height: gpui::Pixels,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let t = self.theme;
@@ -113,6 +117,7 @@ impl SlackApp {
             .unwrap_or_default();
 
         div()
+            .relative()
             .h(px(49.0))
             .flex_none()
             .px_5()
@@ -125,31 +130,8 @@ impl SlackApp {
                     .items_center()
                     .gap_2()
                     .min_w_0()
-                    // Star toggle on the FAR LEFT before title (exact match to Slack 4.53!)
-                    .when_some(ch, |d, c| {
-                        d.child(
-                            icon_btn(
-                                "header-star-btn",
-                                if c.starred {
-                                    "icons/star-filled.svg"
-                                } else {
-                                    "icons/star.svg"
-                                },
-                                24.0,
-                                15.0,
-                                4.0,
-                                if c.starred {
-                                    rgb(0xECB22E).into()
-                                } else {
-                                    t.text_muted
-                                },
-                                t.surface_hover,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_active_channel_star(cx);
-                            })),
-                        )
-                    })
+                    // Where the conversation is filed, left of its name.
+                    .when_some(ch, |d, c| d.child(self.section_button(c, cx)))
                     .child(match ch {
                         Some(c) => match c.kind {
                             ChannelKind::Public => {
@@ -158,7 +140,7 @@ impl SlackApp {
                             ChannelKind::Private => {
                                 mono_icon("icons/lock.svg", 15.0, t.text_primary).into_any_element()
                             }
-                            ChannelKind::Dm => div().into_any_element(),
+                            ChannelKind::Dm => self.dm_header_avatar(c).into_any_element(),
                         },
                         None => div().into_any_element(),
                     })
@@ -222,44 +204,46 @@ impl SlackApp {
                         )
                     })
                     // Clean borderless Huddle [🎧 ▾] button (green tint when live)
-                    .child(
-                        div()
-                            .id("header-huddle-btn")
-                            .h(px(28.0))
-                            .px_2()
-                            .rounded(px(6.0))
-                            .bg(if in_this_huddle {
-                                rgba(0x2BAC7624)
-                            } else {
-                                rgba(0x00000000)
-                            })
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .cursor_pointer()
-                            .hover(|s| s.bg(t.surface_hover))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_huddle_for_active_channel(cx);
-                            }))
-                            .child(mono_icon(
-                                "icons/headphones.svg",
-                                16.0,
-                                if in_this_huddle {
-                                    t.presence_green
+                    .when(!ch.is_some_and(|c| self.is_self_dm(&c.id)), |d| {
+                        d.child(
+                            div()
+                                .id("header-huddle-btn")
+                                .h(px(28.0))
+                                .px_2()
+                                .rounded(px(6.0))
+                                .bg(if in_this_huddle {
+                                    rgba(0x2BAC7624)
                                 } else {
-                                    t.text_secondary
-                                },
-                            ))
-                            .child(mono_icon(
-                                "icons/chevron-down.svg",
-                                11.0,
-                                if in_this_huddle {
-                                    t.presence_green
-                                } else {
-                                    t.text_muted
-                                },
-                            )),
-                    )
+                                    rgba(0x00000000)
+                                })
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .cursor_pointer()
+                                .hover(|s| s.bg(t.surface_hover))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.toggle_huddle_for_active_channel(cx);
+                                }))
+                                .child(mono_icon(
+                                    "icons/headphones.svg",
+                                    16.0,
+                                    if in_this_huddle {
+                                        t.presence_green
+                                    } else {
+                                        t.text_secondary
+                                    },
+                                ))
+                                .child(mono_icon(
+                                    "icons/chevron-down.svg",
+                                    11.0,
+                                    if in_this_huddle {
+                                        t.presence_green
+                                    } else {
+                                        t.text_muted
+                                    },
+                                )),
+                        )
+                    })
                     .child(
                         icon_btn(
                             "header-bell-btn",
@@ -269,7 +253,11 @@ impl SlackApp {
                             6.0,
                             t.text_secondary,
                             t.surface_hover,
-                        ),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.bell_menu_open = !this.bell_menu_open;
+                            cx.notify();
+                        })),
                     )
                     .child(
                         icon_btn(
@@ -296,10 +284,84 @@ impl SlackApp {
                             t.surface_hover,
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_canvas_pane(cx);
+                            this.channel_menu_open = !this.channel_menu_open;
+                            cx.notify();
                         })),
-                    ),
+                    )
+                    .when(self.bell_menu_open, |d| {
+                        d.child(gpui::deferred(self.bell_menu(cx)))
+                    })
+                    .when(self.channel_menu_open, |d| {
+                        d.child(gpui::deferred(self.render_channel_menu(cx)))
+                    }),
             )
+            // Anchored to the header itself, under the star, and never taller
+            // than what is left of the window (top bar, border and header).
+            .when(self.section_menu_open, |d| {
+                let max_height = (window_height - px(100.0)).min(px(520.0)).max(px(120.0));
+                d.child(gpui::deferred(self.section_menu(max_height, cx)))
+            })
+    }
+
+    fn render_channel_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme;
+        let starred = self.active_channel().is_some_and(|c| c.starred);
+        let item = move |id: &'static str, label: &'static str| {
+            div()
+                .id(id)
+                .px_3()
+                .py_1p5()
+                .cursor_pointer()
+                .hover(|s| s.bg(t.surface_hover))
+                .text_size(px(14.0))
+                .text_color(t.text_primary)
+                .child(label)
+        };
+        div()
+            .id("channel-menu")
+            .occlude()
+            .absolute()
+            .top(px(44.0))
+            .right(px(12.0))
+            .w(px(250.0))
+            .py_1()
+            .rounded(px(8.0))
+            .bg(t.surface_bg)
+            .border_1()
+            .border_color(t.border)
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .child(
+                item(
+                    "menu-star",
+                    if starred { "Retirer des favoris" } else { "Ajouter aux favoris" },
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.channel_menu_open = false;
+                    this.toggle_active_channel_star(cx);
+                })),
+            )
+            .child(item("menu-move", "Déplacer vers…").on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.channel_menu_open = false;
+                    this.section_menu_open = false;
+                    this.toggle_section_menu(cx);
+                },
+            )))
+            .child(item("menu-search", "Rechercher dans la conversation").on_click(cx.listener(
+                |this, _, window, cx| {
+                    this.channel_menu_open = false;
+                    this.open_quick_switcher(window, cx);
+                },
+            )))
+            .child(item("menu-link", "Copier le lien").on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.channel_menu_open = false;
+                    this.copy_channel_link(cx);
+                    cx.notify();
+                },
+            )))
     }
 
     fn render_channel_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -345,7 +407,7 @@ impl SlackApp {
                 false,
                 cx,
                 |this, cx| {
-                    this.toggle_canvas_pane(cx);
+                    this.open_panel(fast_slack_core::PanelKind::Files, cx);
                 },
             ))
             .child(
@@ -358,10 +420,15 @@ impl SlackApp {
                     t.text_muted,
                     t.surface_hover,
                 )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.open_quick_switcher(window, cx);
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.add_menu_open = !this.add_menu_open;
+                    cx.notify();
                 })),
             )
+            .relative()
+            .when(self.add_menu_open, |d| {
+                d.child(gpui::deferred(self.add_menu(cx)))
+            })
     }
 
     fn render_huddle_banner(
@@ -468,7 +535,7 @@ impl SlackApp {
                     if msg.date_label.as_str() != prev_date {
                         prev_date = msg.date_label.as_str();
                         prev_author = "";
-                        elements.push(self.render_date_divider(prev_date).into_any_element());
+                        elements.push(self.render_date_divider(prev_date, cx).into_any_element());
                     }
                     let compact = msg.user_id.as_str() == prev_author;
                     prev_author = msg.user_id.as_str();
@@ -543,8 +610,18 @@ impl SlackApp {
     }
 
     /// Flush Slack date divider with chevron (`Today ▾`), exact match to Slack 4.53.
-    fn render_date_divider(&self, label: &str) -> impl IntoElement {
+    fn render_date_divider(&self, label: &str, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
+        let day = label.to_string();
+        let menu = (self.date_menu.open.as_deref() == Some(label)).then(|| {
+            gpui::deferred(
+                div()
+                    .absolute()
+                    .top(px(32.0))
+                    .left_0()
+                    .child(self.date_menu_body(cx)),
+            )
+        });
         div()
             .my_2p5()
             .w_full()
@@ -553,6 +630,15 @@ impl SlackApp {
             .child(div().flex_1().h(px(1.0)).bg(t.border_subtle))
             .child(
                 div()
+                    .id(gpui::SharedString::from(format!("date-{label}")))
+                    .relative()
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.date_menu = Default::default();
+                        this.date_menu.open = Some(day.clone());
+                        cx.notify();
+                    }))
+                    .children(menu)
                     .h(px(28.0))
                     .px_3p5()
                     .rounded_full()
@@ -590,10 +676,14 @@ impl SlackApp {
                 .iter()
                 .any(|r| r.kind == kind && r.reacted_by_me)
         };
-        let thumbsup_reacted = reacted("thumbsup");
 
         div()
             .id(SharedString::from(format!("msg-{mid}")))
+            // Message text cannot be selected: a right click copies it whole.
+            .on_mouse_down(gpui::MouseButton::Right, {
+                let text = fast_slack_core::plain_text(&msg.text);
+                move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()))
+            })
             .group("msg-row")
             .relative()
             .px_5()
@@ -612,8 +702,9 @@ impl SlackApp {
                     .text_size(px(11.0))
                     .text_color(t.text_muted)
                     .text_right()
-                    .opacity(0.0)
-                    .group_hover("msg-row", |s| s.opacity(1.0))
+                    // `invisible`, not transparent: a hidden bar must not take clicks.
+                    .invisible()
+                    .group_hover("msg-row", |s| s.visible())
                     .child(short_time)
                     .into_any_element()
             } else {
@@ -745,10 +836,53 @@ impl SlackApp {
                                         ),
                                 )
                                 .into_any_element()
+                        } else if msg
+                            .text
+                            .contains([fast_slack_core::AUDIO_MARK, fast_slack_core::FILE_MARK])
+                        {
+                            let (clips, text): (Vec<&str>, Vec<&str>) = msg
+                                .text
+                                .lines()
+                                .partition(|l| l.starts_with(fast_slack_core::AUDIO_MARK));
+                            let (files, text): (Vec<&str>, Vec<&str>) = text
+                                .into_iter()
+                                .partition(|l| l.starts_with(fast_slack_core::FILE_MARK));
+                            let files: Vec<_> = files
+                                .into_iter()
+                                .filter_map(fast_slack_core::FileAttachment::from_line)
+                                .collect();
+                            let sending = msg.pending && msg.id.starts_with("upload:") && !files.is_empty();
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1p5()
+                                .when(!text.is_empty(), |d| {
+                                    d.child(render_markdown_body(&text.join("\n"), t))
+                                })
+                                .children(
+                                    clips
+                                        .into_iter()
+                                        .filter_map(fast_slack_core::AudioClip::from_line)
+                                        .map(|clip| self.clip_card(clip, cx)),
+                                )
+                                .when(!files.is_empty(), |d| {
+                                    d.child(self.file_list(&msg.id, files, cx))
+                                })
+                                .when(sending, |d| d.child(crate::files::sending_label()))
+                                .into_any_element()
                         } else {
                             render_markdown_body(&msg.text, t).into_any_element()
                         }
                     })
+                    .when(msg.edited, |d| {
+                        d.child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(t.text_muted)
+                                .child("(modifié)"),
+                        )
+                    })
+                    .children(self.link_cards(&msg.id, &msg.previews, cx))
                     .when(!msg.reactions.is_empty(), |d| {
                         d.child(
                             div()
@@ -790,7 +924,22 @@ impl SlackApp {
                                                 cx,
                                             );
                                         }))
-                                        .child(format!("{} {}", reaction_emoji(&r.kind), r.count))
+                                        .map(|d| {
+                                            let key = format!(":{}:", r.kind);
+                                            match fast_slack_core::avatars::photo(&key) {
+                                                Some(path) => d
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap_1()
+                                                    .child(gpui::img(path).size(px(16.0)))
+                                                    .child(r.count.to_string()),
+                                                None => d.child(format!(
+                                                    "{} {}",
+                                                    reaction_emoji(&r.kind),
+                                                    r.count
+                                                )),
+                                            }
+                                        })
                                 })),
                         )
                     })
@@ -866,20 +1015,27 @@ impl SlackApp {
                     .flex()
                     .items_center()
                     .gap_0p5()
-                    .opacity(0.0)
-                    .group_hover("msg-row", |s| s.opacity(1.0))
-                    .child(self.hover_react_btn(&mid, "check", "✅", reacted("check"), cx))
+                    // `invisible`, not transparent: a hidden bar must not take clicks.
+                    .invisible()
+                    .group_hover("msg-row", |s| s.visible())
+                    .child(self.hover_react_btn(&mid, "white_check_mark", "✅", reacted("white_check_mark"), cx))
                     .child(self.hover_react_btn(&mid, "eyes", "👀", reacted("eyes"), cx))
                     .child(self.hover_react_btn(&mid, "rocket", "🚀", reacted("rocket"), cx))
-                    .child(self.hover_icon_btn(
-                        &mid,
-                        "smile",
-                        "icons/smile.svg",
-                        cx,
-                        move |this, mid, cx| {
-                            this.toggle_reaction(mid, "thumbsup".into(), thumbsup_reacted, cx);
-                        },
-                    ))
+                    .child({
+                        let id = mid.clone();
+                        icon_btn(
+                            SharedString::from(format!("hact-{mid}-smile")),
+                            "icons/smile.svg",
+                            28.0,
+                            15.0,
+                            6.0,
+                            t.text_secondary,
+                            t.surface_hover,
+                        )
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_emoji_picker(Some(id.clone()), window, cx);
+                        }))
+                    })
                     .child(self.hover_icon_btn(
                         &mid,
                         "reply",
@@ -889,13 +1045,64 @@ impl SlackApp {
                             this.open_thread(mid, cx);
                         },
                     ))
-                    .child(self.hover_icon_btn(
-                        &mid,
-                        "save",
-                        "icons/bookmark.svg",
-                        cx,
-                        |_this, _mid, _cx| {},
-                    )),
+                    .child({
+                        let id = mid.clone();
+                        icon_btn(
+                            SharedString::from(format!("hact-{mid}-save")),
+                            "icons/bookmark.svg",
+                            28.0,
+                            15.0,
+                            6.0,
+                            t.text_secondary,
+                            t.surface_hover,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let channel_id = this.active_channel_id.clone();
+                            this.act(fast_slack_core::Action::Save {
+                                channel_id,
+                                message_id: id.clone(),
+                            });
+                            cx.notify();
+                        }))
+                    })
+                    .when(msg.user_id == self.current_user_id && !msg.pending, |bar| {
+                        let (id, text) = (mid.clone(), msg.text.clone());
+                        bar.child(
+                            div()
+                                .id(SharedString::from(format!("hact-{mid}-edit")))
+                                .size(px(28.0))
+                                .rounded(px(6.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .hover(|s| s.bg(t.surface_hover))
+                                .child(mono_icon("icons/pencil.svg", 15.0, t.text_secondary))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.start_editing(id.clone(), &text, cx);
+                                    let focus = this.composer_input.read(cx).focus_handle(cx);
+                                    gpui::Window::focus(window, &focus);
+                                })),
+                        )
+                    })
+                    // Your own messages can be deleted.
+                    .when(msg.user_id == self.current_user_id && !msg.pending, |bar| {
+                        let id = mid.clone();
+                        bar.child(
+                            icon_btn(
+                                SharedString::from(format!("hact-{mid}-delete")),
+                                "icons/trash.svg",
+                                28.0,
+                                15.0,
+                                6.0,
+                                t.text_secondary,
+                                t.surface_hover,
+                            )
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.delete_message(id.clone(), window, cx);
+                            })),
+                        )
+                    }),
             )
     }
 

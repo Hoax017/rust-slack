@@ -7,8 +7,6 @@ use gpui::{Context, FontWeight, SharedString, div, prelude::*, px, rgb, rgba};
 pub fn channel_matches_query(ch: &SlackChannel, query_lower: &str) -> bool {
     query_lower.is_empty()
         || ch.name.to_lowercase().contains(query_lower)
-        || ch.id.to_lowercase().contains(query_lower)
-        || ch.workspace_id.to_lowercase().contains(query_lower)
 }
 
 impl SlackApp {
@@ -18,6 +16,110 @@ impl SlackApp {
             .iter()
             .find(|c| channel_matches_query(c, &q))
             .map(|c| c.id.clone())
+    }
+
+    /// The "search in this conversation" row, then its results.
+    fn channel_search(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let t = self.theme;
+        let query = self.switcher_input.read(cx).value().trim().to_string();
+        let channel = self.active_channel()?;
+        if query.is_empty() {
+            return None;
+        }
+        let label = format!("Afficher des résultats dans ce canal pour : {query}");
+        let typed = query.clone();
+        let channel_id = channel.id.clone();
+        let heading = format!("Messages récents avec {}", channel.name);
+        let chip = |id: &'static str, label: &'static str, on: bool| {
+            div()
+                .id(id)
+                .px_2()
+                .py_1()
+                .rounded(px(6.0))
+                .border_1()
+                .border_color(if on { t.link_blue } else { t.border })
+                .text_color(if on { t.link_blue } else { t.text_muted })
+                .text_size(px(12.0))
+                .cursor_pointer()
+                .child(label)
+        };
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .px_4()
+                        .py_2()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(t.text_muted)
+                                .child(format!("dans : {}", channel.name)),
+                        )
+                        .child(chip("qs-from-me", "De moi", self.search_pane.from_me).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.search_pane.from_me = !this.search_pane.from_me;
+                                this.run_search(cx);
+                                cx.notify();
+                            }),
+                        ))
+                        .child(
+                            chip("qs-has-link", "Dispose d'un lien", self.search_pane.has_link)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.search_pane.has_link = !this.search_pane.has_link;
+                                this.run_search(cx);
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("qs-search-here")
+                        .px_4()
+                        .py_2()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(t.surface_hover))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.close_quick_switcher(cx);
+                            this.search_here(query.clone(), cx);
+                        }))
+                        .child(mono_icon("icons/search.svg", 14.0, t.text_muted))
+                        .child(div().text_size(px(14.0)).text_color(t.text_primary).child(label)),
+                )
+                .when(self.search_pane.query == typed, |d| {
+                    let cards = self.box_hits(&channel_id, cx);
+                    d.when(!cards.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .px_4()
+                                .py_1()
+                                .text_size(px(12.0))
+                                .text_color(t.text_muted)
+                                .child(heading),
+                        )
+                        .child(
+                            div()
+                                .id("qs-hits")
+                                .max_h(px(280.0))
+                                .overflow_y_scroll()
+                                .px_3()
+                                .pb_2()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .children(cards),
+                        )
+                    })
+                })
+                .into_any_element(),
+        )
     }
 
     pub fn render_quick_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -32,11 +134,13 @@ impl SlackApp {
 
         div()
             .id("quick-switcher-backdrop")
+            .occlude()
             .absolute()
             .inset_0()
             .bg(rgba(0x00000099))
             .flex()
             .justify_center()
+            .items_start()
             .pt(px(84.0))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.close_quick_switcher(cx);
@@ -45,7 +149,7 @@ impl SlackApp {
                 div()
                     .id("quick-switcher-dialog")
                     .w(px(600.0))
-                    .max_h(px(460.0))
+                    .max_h(px(600.0))
                     .bg(t.surface_bg)
                     .border_1()
                     .border_color(t.border)
@@ -77,7 +181,9 @@ impl SlackApp {
                                     .child("ESC"),
                             ),
                     )
-                    .child(
+                    .children(self.channel_search(cx))
+                    .when(!matches.is_empty(), |d| {
+                        d.child(
                         div()
                             .px_4()
                             .pt_2p5()
@@ -87,6 +193,7 @@ impl SlackApp {
                             .text_color(t.text_muted)
                             .child("RECENT"),
                     )
+                    })
                     .child(
                         div()
                             .flex()
@@ -125,12 +232,6 @@ impl SlackApp {
                                                     .child(ch.name.clone()),
                                             ),
                                     )
-                                    .child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .text_color(t.text_muted)
-                                            .child(ch.workspace_id.clone()),
-                                    )
                             })),
                     )
                     .child(
@@ -168,8 +269,10 @@ mod tests {
             name: name.into(),
             topic: String::new(),
             starred: false,
+            section: None,
             member_ids: Vec::new(),
             unread_count: 0,
+            mention_count: 0,
             messages: Vec::new(),
             threads: HashMap::new(),
             canvas: CanvasDoc::default_for(name),
@@ -182,8 +285,8 @@ mod tests {
         let ch = sample_channel("ch-eng-rust", "Engineering", "stream-hq");
         assert!(channel_matches_query(&ch, ""));
         assert!(channel_matches_query(&ch, "eng"));
-        assert!(channel_matches_query(&ch, "rust"));
-        assert!(channel_matches_query(&ch, "stream"));
+        assert!(!channel_matches_query(&ch, "stream"));
         assert!(!channel_matches_query(&ch, "design"));
     }
 }
+

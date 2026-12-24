@@ -1,7 +1,7 @@
 use crate::text_input::{SlackTextInput, TextInputEvent};
 use crate::theme::SlackTheme;
 use fast_slack_core::{
-    BackendCommand, BackendHandle, BackendUpdate, CanvasBlock, ChannelKind, SlackChannel,
+    Action, BackendCommand, BackendHandle, BackendUpdate, CanvasBlock, ChannelKind, PanelKind, PanelRow, SectionInfo, SlackChannel,
     SlackMessage, UserProfile, WorkspaceInfo, spawn_backend,
 };
 use fast_slack_huddle::HuddleSnapshot;
@@ -13,12 +13,33 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
+/// Where the open conversation is kept, to come back to it at the next launch.
+fn last_channel_file() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(std::path::Path::new(&home).join("Library/Application Support/Fast Slack/last_channel"))
+}
+
+fn last_channel() -> Option<String> {
+    let id = std::fs::read_to_string(last_channel_file()?).ok()?;
+    Some(id.trim().to_string())
+}
+
+fn remember_channel(channel_id: &str) {
+    // Losing it only means opening another conversation next time.
+    if let Some(file) = last_channel_file()
+        && let Some(dir) = file.parent()
+    {
+        let _ = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(file, channel_id));
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavTab {
     Home,
     Dms,
     Activity,
-    Canvases,
+    Files,
+    Lists,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +48,9 @@ pub enum RightPane {
     Thread(String), // parent message id
     Canvas,
     Huddle,
+    /// A list: files, saved items, drafts, directory.
+    Panel,
+    Search,
 }
 
 pub struct SlackApp {
@@ -50,16 +74,36 @@ pub struct SlackApp {
     // Popovers & overlays
     pub workspace_menu_open: bool,
     pub profile_menu_open: bool,
+    pub profile: crate::profile_menu::ProfileMenu,
+    /// The "+" menu of the rail.
+    pub create: crate::create_menu::CreateState,
+    /// The "Fichiers" rail view.
+    pub files: crate::files_view::FilesState,
+    /// Notifications are paused (Slack's "z" on your avatar).
+    pub snoozed: bool,
+    pub calls: crate::calls_view::CallsView,
+    /// The "Activité" view.
+    pub activity: crate::activity_view::ActivityState,
+    /// Time of the last message of each DM.
+    pub dm_latest: std::collections::HashMap<String, f64>,
+    /// The "Messages directs" view.
+    pub dms: crate::dm_list::DmsState,
+    dark_preset: crate::theme::ThemePreset,
     pub quick_switcher_open: bool,
     pub show_perf_hud: bool,
 
     // Collapsible sidebar sections
     pub starred_open: bool,
+    pub closed_sections: std::collections::HashSet<String>,
     pub channels_open: bool,
+    /// Messages are only marked as read while the window has the focus.
+    window_active: bool,
     pub dms_open: bool,
 
     // Right contextual split pane
     pub right_pane: RightPane,
+    /// "Fils de discussion".
+    pub threads: crate::threads_view::ThreadsState,
 
     // Live synced Stream state
     pub users: HashMap<String, UserProfile>,
@@ -72,6 +116,71 @@ pub struct SlackApp {
     pub thread_input: Entity<SlackTextInput>,
     pub canvas_input: Entity<SlackTextInput>,
     pub switcher_input: Entity<SlackTextInput>,
+    pub emoji_input: Entity<SlackTextInput>,
+    /// The emoji picker: `Some(None)` writes into the message, `Some(Some(id))`
+    /// reacts to that message.
+    pub emoji_picker: Option<Option<String>>,
+    pub emoji_tab: usize,
+    /// How many emojis the open tab draws.
+    pub emoji_shown: usize,
+    pub custom_emojis: Vec<String>,
+    pub slash_commands: Vec<(String, String)>,
+    pub schedule_menu_open: bool,
+    pub date_menu: crate::date_menu::DateMenu,
+    pub conv_files: crate::conv_files::ConvFiles,
+    pub focus_mode: crate::focus_mode::FocusMode,
+    pub search_pane: crate::search_pane::SearchPane,
+    pub schedule_modal: Option<crate::schedule_modal::ScheduleModal>,
+    pub format_bar_hidden: bool,
+    pub bell_menu_open: bool,
+    pub sections: Vec<SectionInfo>,
+    pub section_menu_open: bool,
+    /// Right-click menu of a sidebar conversation.
+    pub context_menu: Option<crate::conversation_menu::ContextMenu>,
+    /// Keyboard focus to give back at the next frame.
+    pub restore_focus: Option<FocusHandle>,
+    /// `None` until Slack told them.
+    pub notify_prefs: Option<fast_slack_core::NotifyPrefs>,
+    /// Time of the last message of each conversation, to mark it read.
+    pub latest: HashMap<String, f64>,
+    /// Sidebar conversation last picked up with the mouse.
+    pub dragging: Option<String>,
+    /// (favorite, section) of conversations before their last move.
+    /// Where the conversations moved in this session are filed.
+    pub places: std::collections::HashMap<String, fast_slack_core::Places>,
+    pub section_creating: bool,
+    /// Name typed for a new section.
+    pub section_input: Entity<SlackTextInput>,
+    pub add_menu_open: bool,
+    /// The "Listes de tâches" view and the jumps made from it.
+    pub lists: crate::lists_view::ListsState,
+    /// Title and rows of the list in the right pane; `None` while loading.
+    pub panel: (&'static str, Option<Vec<PanelRow>>),
+    pub panel_kind: Option<PanelKind>,
+    /// (channel, message) being edited in the composer.
+    pub editing: Option<(String, String)>,
+    pending_schedule: Option<String>,
+    /// "Brouillons et envoyés".
+    pub outbox: crate::outbox::Outbox,
+    /// The three-dots menu of the channel header.
+    pub channel_menu_open: bool,
+    pub schedule_note: Option<String>,
+    /// Voice message being recorded, and the conversation it is for.
+    pub recording: Option<(String, fast_slack_huddle::recorder::Recorder)>,
+    /// A recorded voice message waiting to be sent.
+    pub voice_draft: Option<crate::voice::Draft>,
+    pub player: Option<crate::voice::Player>,
+    pub ticking: bool,
+    /// Voice messages on their way, for the spinner.
+    pub uploads: usize,
+    /// (channel, file) picked but not sent yet.
+    pub pending_files: Vec<(String, std::path::PathBuf)>,
+    /// Messages whose attachments are folded away.
+    pub collapsed_files: std::collections::HashSet<String>,
+    /// The viewer, the menu and the dialogs of attached files.
+    pub files_ui: crate::viewer::FileUi,
+    /// Last search inside a conversation: (channel, hits); `None` while waiting.
+    pub search_results: Option<(String, Option<Vec<fast_slack_core::SearchHit>>)>,
     pub feed_scroll: ScrollHandle,
     pub sidebar_scroll: ScrollHandle,
 
@@ -93,26 +202,66 @@ impl SlackApp {
         cx: &mut Context<Self>,
     ) -> Self {
         let backend = spawn_backend(initial_user_id.clone());
+        // The moon must know whether notifications are already paused.
+        backend.send(BackendCommand::Action(Action::Own(
+            fast_slack_core::own::OwnAction::Load,
+        )));
         let focus_handle = cx.focus_handle();
 
         let composer_input =
             cx.new(|cx| SlackTextInput::new("Message #general", true, cx));
+        let section_input =
+            cx.new(|cx| SlackTextInput::new("Nouvelle section…", false, cx));
+        cx.subscribe(&section_input, |this: &mut Self, _, ev: &TextInputEvent, cx| match ev {
+            TextInputEvent::Submitted(name) => this.create_section(name.clone(), cx),
+            TextInputEvent::Escape => {
+                this.section_menu_open = false;
+                this.dismiss_context_menu();
+                cx.notify();
+            }
+            TextInputEvent::Changed(_) => {}
+        })
+        .detach();
         let thread_input = cx.new(|cx| SlackTextInput::new("Reply in thread...", true, cx));
         let canvas_input =
             cx.new(|cx| SlackTextInput::new("Add a checklist item to Canvas...", false, cx));
         let switcher_input =
             cx.new(|cx| SlackTextInput::new("Jump to channel, group, or DM...", false, cx));
 
+        let emoji_input = cx.new(|cx| SlackTextInput::new("Chercher un emoji...", false, cx));
+        cx.subscribe(&emoji_input, |this: &mut Self, _, ev: &TextInputEvent, cx| {
+            match ev {
+                TextInputEvent::Changed(_) => this.load_shown_emojis(cx),
+                TextInputEvent::Escape => this.emoji_picker = None,
+                TextInputEvent::Submitted(_) => {}
+            }
+            cx.notify();
+        })
+        .detach();
+
         // Subscribe to composer events
         cx.subscribe(&composer_input, |this: &mut Self, _, ev: &TextInputEvent, cx| {
             match ev {
-                TextInputEvent::Submitted(text) => this.send_channel_message(text.clone(), cx),
+                TextInputEvent::Submitted(text) => {
+                    // Enter takes the open suggestion instead of sending.
+                    match this.completion_for(text) {
+                        Some(completed) => this
+                            .composer_input
+                            .update(cx, |input, cx| input.insert_str(&completed, cx)),
+                        None => this.submit_composer(text.clone(), cx),
+                    }
+                }
                 TextInputEvent::Changed(text) => {
                     if !text.is_empty() {
                         this.maybe_send_typing();
                     }
                 }
-                TextInputEvent::Escape => {}
+                TextInputEvent::Escape => {
+                    this.cancel_editing(cx);
+                    this.schedule_menu_open = false;
+                    this.emoji_picker = None;
+                    cx.notify();
+                }
             }
         })
         .detach();
@@ -133,12 +282,20 @@ impl SlackApp {
 
         cx.subscribe(&switcher_input, |this: &mut Self, _, ev: &TextInputEvent, cx| {
             match ev {
-                TextInputEvent::Changed(_) => cx.notify(),
+                TextInputEvent::Changed(typed) => {
+                    this.preview_search(typed.clone(), cx);
+                    cx.notify();
+                }
                 TextInputEvent::Escape => this.close_quick_switcher(cx),
                 TextInputEvent::Submitted(query) => {
                     if let Some(ch_id) = this.first_matching_channel(query) {
                         this.select_channel(ch_id, cx);
                         this.close_quick_switcher(cx);
+                    } else {
+                        // No such conversation: search the current one.
+                        let query = query.clone();
+                        this.close_quick_switcher(cx);
+                        this.search_here(query, cx);
                     }
                 }
             }
@@ -255,6 +412,8 @@ impl SlackApp {
                                 reply_count: 0,
                                 reactions: Vec::new(),
                                 pending: false,
+                                previews: Vec::new(),
+                                edited: false,
                             });
                         }
                         synthetic.append(&mut ch.messages);
@@ -361,6 +520,8 @@ impl SlackApp {
             .detach();
         }
 
+        let dms = crate::dm_list::DmsState::new(cx);
+
         Self {
             theme: SlackTheme::midnight_dark(),
             backend,
@@ -376,12 +537,24 @@ impl SlackApp {
             nav_cursor: 0,
             workspace_menu_open: false,
             profile_menu_open: false,
+            profile: Default::default(),
+            create: Default::default(),
+            files: Default::default(),
+            activity: crate::activity_view::ActivityState::new(cx),
+            snoozed: false,
+            calls: Default::default(),
+            dm_latest: Default::default(),
+            dms,
+            dark_preset: crate::theme::ThemePreset::MidnightDark,
             quick_switcher_open: false,
             show_perf_hud: bench_scroll,
             starred_open: true,
+            closed_sections: Default::default(),
             channels_open: true,
+            window_active: false,
             dms_open: true,
             right_pane: RightPane::None,
+            threads: Default::default(),
             users: HashMap::new(),
             channels: Vec::new(),
             typing_users: HashMap::new(),
@@ -390,6 +563,48 @@ impl SlackApp {
             thread_input,
             canvas_input,
             switcher_input,
+            emoji_input,
+            emoji_picker: None,
+            emoji_tab: 0,
+            emoji_shown: 0,
+            custom_emojis: Vec::new(),
+            slash_commands: Vec::new(),
+            schedule_menu_open: false,
+            schedule_modal: None,
+            search_pane: Default::default(),
+            focus_mode: Default::default(),
+            conv_files: Default::default(),
+            date_menu: Default::default(),
+            format_bar_hidden: false,
+            bell_menu_open: false,
+            sections: Vec::new(),
+            section_menu_open: false,
+            places: Default::default(),
+            section_creating: false,
+            context_menu: None,
+            restore_focus: None,
+            notify_prefs: None,
+            latest: Default::default(),
+            dragging: None,
+            section_input,
+            add_menu_open: false,
+            lists: Default::default(),
+            panel: ("", None),
+            panel_kind: None,
+            editing: None,
+            pending_schedule: None,
+            outbox: crate::outbox::Outbox::new(cx),
+            channel_menu_open: false,
+            schedule_note: None,
+            recording: None,
+            voice_draft: None,
+            player: None,
+            ticking: false,
+            uploads: 0,
+            pending_files: Vec::new(),
+            collapsed_files: Default::default(),
+            files_ui: crate::viewer::FileUi::new(cx),
+            search_results: None,
             feed_scroll: ScrollHandle::new(),
             sidebar_scroll: ScrollHandle::new(),
             last_typing_sent: None,
@@ -412,19 +627,72 @@ impl SlackApp {
             BackendUpdate::SyncedState { users, channels } => {
                 self.users = users;
                 self.channels = channels;
+                // This list may predate moves made since it was read.
+                let moved: Vec<String> = self.places.keys().cloned().collect();
+                for id in moved {
+                    self.show_place(&id);
+                }
+                self.act(Action::Prefs);
                 // Keep active channel if present, otherwise pick dm-neevash-deven, dm-alice-bob, or first channel
                 if !self.channels.iter().any(|c| c.id == self.active_channel_id)
-                    && let Some(first) = self
-                        .channels
-                        .iter()
-                        .find(|c| c.id == "dm-neevash-deven")
+                    && let Some(first) = last_channel()
+                        .and_then(|id| self.channels.iter().find(|c| c.id == id))
+                        .or_else(|| self.channels.iter().find(|c| c.id == "dm-neevash-deven"))
                         .or_else(|| self.channels.iter().find(|c| c.id == "dm-alice-bob"))
                         .or_else(|| self.channels.first())
                 {
                     self.active_channel_id = first.id.clone();
+                    self.nav_history = vec![first.id.clone()];
+                    self.nav_cursor = 0;
                 }
                 self.sync_composer_placeholder(cx);
                 self.feed_scroll.scroll_to_bottom();
+                // Ask for the history of the channel shown on startup.
+                if !self.active_channel_id.is_empty() {
+                    self.backend.send(BackendCommand::SelectChannel {
+                        channel_id: self.active_channel_id.clone(),
+                    });
+                }
+            }
+            BackendUpdate::ChannelHistoryLoaded {
+                channel_id,
+                mut messages,
+            } => {
+                // An answer asked before the jump must not replace its window.
+                if self.lists.is_anchored(&channel_id) {
+                    return;
+                }
+                if let Some(ch) = self.channels.iter_mut().find(|c| c.id == channel_id) {
+                    let grew = messages.last().map(|m| &m.id)
+                        != ch.messages.iter().rev().find(|m| !m.pending).map(|m| &m.id);
+                    // Keep optimistic messages that Slack has not returned yet.
+                    let pending: Vec<_> = ch
+                        .messages
+                        .drain(..)
+                        .filter(|p| {
+                            p.pending
+                                && !messages
+                                    .iter()
+                                    .any(|m| m.user_id == p.user_id && m.text == p.text)
+                        })
+                        .collect();
+                    messages.extend(pending);
+                    ch.messages = messages;
+                    if grew && channel_id == self.active_channel_id {
+                        self.feed_scroll.scroll_to_bottom();
+                    }
+                }
+                if channel_id == self.active_channel_id {
+                    self.mark_active_read();
+                }
+                // A later successful refresh clears a transient refresh error only.
+                if self
+                    .status_error
+                    .as_ref()
+                    .is_some_and(|e| e.starts_with("Refresh failed"))
+                {
+                    self.status_error = None;
+                }
             }
             BackendUpdate::MessageReceived {
                 channel_id,
@@ -456,8 +724,11 @@ impl SlackApp {
                     if channel_id != self.active_channel_id {
                         if from_other_user {
                             ch.unread_count = ch.unread_count.saturating_add(1);
+                            if ch.kind == ChannelKind::Dm {
+                                ch.mention_count = ch.mention_count.saturating_add(1);
+                            }
                         }
-                    } else {
+                    } else if self.lists.anchor.is_none() {
                         self.feed_scroll.scroll_to_bottom();
                     }
                 }
@@ -515,6 +786,13 @@ impl SlackApp {
                 }
             }
             BackendUpdate::HuddleSnapshot(snap) => {
+                if self
+                    .status_error
+                    .as_ref()
+                    .is_some_and(|e| e.starts_with("Huddle à confirmer"))
+                {
+                    self.status_error = None;
+                }
                 self.active_huddle = Some(snap);
             }
             BackendUpdate::HuddleLeft => {
@@ -523,7 +801,156 @@ impl SlackApp {
                     self.right_pane = RightPane::None;
                 }
             }
+            // Only a redraw is needed.
+            BackendUpdate::AvatarsLoaded => {}
+            BackendUpdate::Snoozed(snoozed) => self.snoozed = snoozed,
+            BackendUpdate::Calls {
+                calls,
+                scanned,
+                total,
+                failed,
+                error,
+            } => {
+                self.calls.loading = false;
+                self.calls.history = Some(crate::calls_view::History {
+                    calls,
+                    scanned,
+                    total,
+                    failed,
+                    error,
+                    at: Instant::now(),
+                });
+            }
+            BackendUpdate::Own(update) => self.apply_own_update(update, cx),
+            BackendUpdate::DmActivity(latest) => self.dm_latest.extend(latest),
+            BackendUpdate::DmPreview {
+                channel_id,
+                latest,
+                preview,
+            } => {
+                self.dms.previews.insert(channel_id, (latest, preview));
+            }
+            BackendUpdate::DmPaused(states) => self.dms.set_paused(states),
+            BackendUpdate::Activity(feed) => self.activity.set_feed(feed),
+            BackendUpdate::Unreads(counts) => {
+                for count in counts {
+                    self.latest.insert(count.channel_id.clone(), count.latest);
+                    let seen = self.sees_latest() && count.channel_id == self.active_channel_id;
+                    if let Some(ch) = self.channels.iter_mut().find(|c| c.id == count.channel_id) {
+                        (ch.unread_count, ch.mention_count) =
+                            if seen { (0, 0) } else { (count.unread, count.mentions) };
+                    }
+                }
+            }
+            BackendUpdate::Threads(update) => self.apply_threads(update, cx),
+            BackendUpdate::CustomEmojis(names) => self.custom_emojis = names,
+            BackendUpdate::SlashCommands(commands) => self.slash_commands = commands,
+            BackendUpdate::Panel { kind, rows } => {
+                if self.panel_kind == Some(kind) {
+                    self.panel.1 = Some(rows);
+                }
+            }
+            BackendUpdate::OpenUrl(url) => cx.open_url(&url),
+            BackendUpdate::ImageReady { url, path } => self.picture_ready(url, path, cx),
+            BackendUpdate::Downloaded { path } => {
+                self.schedule_note = Some("Fichier dans Téléchargements".into());
+                cx.reveal_path(&path);
+            }
+            BackendUpdate::Saved(update) => self.saved_update(update, cx),
+            BackendUpdate::Files(update) => self.files_update(update),
+            BackendUpdate::AudioReady { url, path } => self.clip_downloaded(url, &path, cx),
+            BackendUpdate::VideoReady(path) => self.play_video(&path),
+            BackendUpdate::UploadDone { path } => self.upload_done(&path),
+            BackendUpdate::UploadFailed {
+                channel_id,
+                paths,
+                comment,
+            } => self.upload_failed(&channel_id, paths, comment, cx),
+            BackendUpdate::Sections(sections) => self.set_sections(sections),
+            BackendUpdate::NotifyPrefs(prefs) => self.notify_prefs = Some(prefs),
+            BackendUpdate::ChannelRemoved { channel_id } => {
+                self.remove_channel(&channel_id, cx)
+            }
+            BackendUpdate::Filed {
+                channel_id,
+                section_id,
+            } => self.moved(&channel_id, Some(section_id)),
+            BackendUpdate::Moved { channel_id } => self.moved(&channel_id, None),
+            BackendUpdate::MoveFailed {
+                channel_id,
+                star_done,
+            } => self.move_failed(&channel_id, star_done),
+            BackendUpdate::Notice(note) => self.schedule_note = Some(note),
+            BackendUpdate::OpenChannel(channel) => {
+                let id = channel.id.clone();
+                if !self.channels.iter().any(|c| c.id == id) {
+                    self.channels.push(*channel);
+                }
+                self.select_channel(id, cx);
+            }
+            BackendUpdate::Outbox(update) => {
+                let listed = matches!(update, fast_slack_core::OutboxUpdate::Drafts(_));
+                self.outbox.apply(update);
+                // The band says it better than the note.
+                if listed
+                    && self.schedule_note.as_ref().is_some_and(|n| n.starts_with("Message programmé"))
+                    && self.scheduled_band(cx).is_some()
+                {
+                    self.schedule_note = None;
+                }
+            }
+            BackendUpdate::Scheduled(at) => {
+                use chrono::TimeZone;
+                if let Some(text) = self.pending_schedule.take()
+                    && self.composer_input.read(cx).value().trim() == text
+                {
+                    self.composer_input.update(cx, |input, cx| input.clear(cx));
+                }
+                self.schedule_note = chrono::Local
+                    .timestamp_opt(at, 0)
+                    .single()
+                    .map(|t| format!("Message programmé le {}", t.format("%d/%m à %H:%M")));
+            }
+            BackendUpdate::SearchResults { channel_id, query, hits } => {
+                if let Some((asked, found)) = &mut self.search_results
+                    && *asked == channel_id
+                    && query == self.search_pane.sent
+                {
+                    *found = Some(hits);
+                }
+            }
+            BackendUpdate::MessageDeleted {
+                channel_id,
+                message_id,
+            } => {
+                if let Some(ch) = self.channels.iter_mut().find(|c| c.id == channel_id) {
+                    ch.messages.retain(|m| m.id != message_id);
+                    for replies in ch.threads.values_mut() {
+                        replies.retain(|m| m.id != message_id);
+                    }
+                }
+            }
+            BackendUpdate::WorkspaceLoaded { name, domain } => {
+                // One real workspace replaces the demo ones. The id stays, since
+                // channels are filtered on it.
+                self.workspaces.truncate(1);
+                if let Some(ws) = self.workspaces.first_mut() {
+                    ws.short_name = name
+                        .split_whitespace()
+                        .filter_map(|w| w.chars().next())
+                        .take(2)
+                        .collect::<String>()
+                        .to_uppercase();
+                    ws.name = name;
+                    ws.domain = domain;
+                }
+            }
             BackendUpdate::Error(err) => {
+                if matches!(self.search_results, Some((_, None))) {
+                    self.search_results = None;
+                }
+                self.pending_schedule = None;
+                self.files_error(&err);
                 self.status_error = Some(err);
             }
         }
@@ -531,18 +958,95 @@ impl SlackApp {
     }
 
     pub fn toggle_theme(&mut self, cx: &mut Context<Self>) {
-        self.theme = SlackTheme::from_preset(self.theme.preset.next());
+        // Light or dark only: the dark theme chosen in the menu comes back.
+        let preset = if self.theme.is_dark {
+            self.dark_preset = self.theme.preset;
+            crate::theme::ThemePreset::AubergineLight
+        } else {
+            self.dark_preset
+        };
+        self.set_theme(preset, cx);
+    }
+
+    /// Deletes one of your own messages on Slack, after a confirmation.
+    pub fn delete_message(
+        &mut self,
+        message_id: String,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let channel_id = self.active_channel_id.clone();
+        let answer = window.prompt(
+            gpui::PromptLevel::Warning,
+            "Supprimer ce message ?",
+            Some("Il sera supprimé de Slack pour tout le monde. Action définitive."),
+            &["Supprimer", "Annuler"],
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            if answer.await != Ok(0) {
+                return;
+            }
+            let _ = this.update(cx, |this, _| {
+                this.backend.send(BackendCommand::DeleteMessage {
+                    channel_id,
+                    message_id,
+                });
+            });
+        })
+        .detach();
+    }
+
+    pub fn copy_channel_link(&mut self, cx: &mut Context<Self>) {
+        let link = self.channel_link(&self.active_channel_id);
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
+    }
+
+    pub fn channel_link(&self, channel_id: &str) -> String {
+        let domain = &self.active_workspace().domain;
+        let host = if domain.contains('.') {
+            domain.clone()
+        } else {
+            format!("{domain}.slack.com")
+        };
+        format!("https://{host}/archives/{channel_id}")
+    }
+
+    /// Schedules what is written in the composer.
+    pub fn schedule_message(&mut self, post_at: i64, cx: &mut Context<Self>) {
+        self.schedule_menu_open = false;
+        let text = self.composer_input.read(cx).value().trim().to_string();
+        if !text.is_empty() {
+            // Cleared only once Slack accepts, so a failure loses nothing.
+            self.pending_schedule = Some(text.clone());
+            self.backend.send(BackendCommand::ScheduleMessage {
+                channel_id: self.active_channel_id.clone(),
+                text,
+                post_at,
+            });
+        }
+        cx.notify();
+    }
+
+    pub fn set_theme(&mut self, preset: crate::theme::ThemePreset, cx: &mut Context<Self>) {
+        self.theme = SlackTheme::from_preset(preset);
         let t = self.theme;
         for inp in [
             &self.composer_input,
             &self.thread_input,
+            &self.emoji_input,
+            &self.activity.filter,
+            &self.section_input,
             &self.canvas_input,
             &self.switcher_input,
+            &self.outbox.input,
+            &self.dms.search,
         ] {
             inp.update(cx, |i, cx| {
                 i.set_colors(t.text_primary, t.text_muted, t.link_blue, cx);
             });
         }
+        self.recolor_thread_inputs(cx);
         cx.notify();
     }
 
@@ -564,6 +1068,35 @@ impl SlackApp {
             .unwrap_or_else(|| Cow::Owned(UserProfile::fallback(&self.current_user_id)))
     }
 
+    /// Follows the focus of the window, to know what the user can see.
+    pub fn watch_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.window_active = window.is_window_active();
+        cx.observe_window_activation(window, |this, window, cx| {
+            this.window_active = window.is_window_active();
+            this.mark_active_read();
+            cx.notify();
+        })
+        .detach();
+    }
+
+    /// Marks the open conversation as read up to its last message, if the
+    /// user is looking at it.
+    fn mark_active_read(&mut self) {
+        if !self.sees_latest() {
+            return;
+        }
+        let Some(ch) = self.channels.iter_mut().find(|c| c.id == self.active_channel_id) else {
+            return;
+        };
+        (ch.unread_count, ch.mention_count) = (0, 0);
+        if let Some(last) = ch.messages.iter().rev().find(|m| !m.pending) {
+            self.backend.send(BackendCommand::MarkRead {
+                channel_id: ch.id.clone(),
+                ts: last.id.clone(),
+            });
+        }
+    }
+
     pub fn select_workspace(&mut self, workspace_id: String, cx: &mut Context<Self>) {
         self.active_workspace_id = workspace_id.clone();
         self.workspace_menu_open = false;
@@ -574,23 +1107,65 @@ impl SlackApp {
         cx.notify();
     }
 
+    /// The latest messages of the open conversation are on screen.
+    fn sees_latest(&self) -> bool {
+        self.window_active
+            && self.active_nav != NavTab::Lists
+            && self.active_nav != NavTab::Files
+            && self.lists.anchor.is_none()
+            && !self.calls.open
+            && !self.threads.open
+            && !self.outbox.open
+    }
+
     pub fn select_channel(&mut self, channel_id: String, cx: &mut Context<Self>) {
+        self.outbox.open = false;
+        self.calls.open = false;
+        self.threads.open = false;
+        // The list view has no conversation to show it in.
+        if self.active_nav == NavTab::Lists {
+            self.active_nav = NavTab::Home;
+        }
+        self.drop_window();
+        let anchor = self.lists.take_jump(&channel_id);
+        if anchor.is_some()
+            && let Some(ch) = self.channels.iter_mut().find(|c| c.id == channel_id)
+        {
+            ch.messages.clear();
+        }
+        // "Fichiers" shows no conversation: leave it.
+        if self.active_nav == NavTab::Files {
+            self.active_nav = NavTab::Home;
+        }
         if self.active_channel_id != channel_id {
             self.active_channel_id = channel_id.clone();
+            remember_channel(&channel_id);
+            self.channel_menu_open = false;
+            self.schedule_menu_open = false;
+            self.bell_menu_open = false;
+            self.add_menu_open = false;
+            self.section_menu_open = false;
+            self.cancel_editing(cx);
             self.nav_history.truncate(self.nav_cursor + 1);
             self.nav_history.push(channel_id.clone());
             self.nav_cursor = self.nav_history.len().saturating_sub(1);
-            if matches!(self.right_pane, RightPane::Thread(_)) {
+            if matches!(self.right_pane, RightPane::Thread(_) | RightPane::Search) {
                 self.right_pane = RightPane::None;
             }
         }
         if let Some(ch) = self.channels.iter_mut().find(|c| c.id == channel_id) {
-            ch.unread_count = 0;
+            (ch.unread_count, ch.mention_count) = (0, 0);
             self.active_workspace_id = ch.workspace_id.clone();
         }
-        self.backend.send(BackendCommand::SelectChannel { channel_id });
+        match anchor {
+            Some(ts) => self.backend.send(BackendCommand::SelectChannelAt { channel_id, ts }),
+            None => {
+                self.backend.send(BackendCommand::SelectChannel { channel_id });
+                self.feed_scroll.scroll_to_bottom();
+            }
+        }
         self.sync_composer_placeholder(cx);
-        self.feed_scroll.scroll_to_bottom();
+        self.sync_submit_empty(cx);
         cx.notify();
     }
 
@@ -610,12 +1185,20 @@ impl SlackApp {
 
     fn apply_nav_cursor(&mut self, cx: &mut Context<Self>) {
         if let Some(cid) = self.nav_history.get(self.nav_cursor).cloned() {
+            self.outbox.open = false;
+            self.calls.open = false;
+            self.threads.open = false;
             self.active_channel_id = cid.clone();
-            if matches!(self.right_pane, RightPane::Thread(_)) {
+            self.drop_window();
+            self.lists.clear_jump();
+            if self.active_nav == NavTab::Lists {
+                self.active_nav = NavTab::Home;
+            }
+            if matches!(self.right_pane, RightPane::Thread(_) | RightPane::Search) {
                 self.right_pane = RightPane::None;
             }
             if let Some(ch) = self.channels.iter_mut().find(|c| c.id == cid) {
-                ch.unread_count = 0;
+                (ch.unread_count, ch.mention_count) = (0, 0);
                 self.active_workspace_id = ch.workspace_id.clone();
             }
             self.backend.send(BackendCommand::SelectChannel { channel_id: cid });
@@ -633,6 +1216,7 @@ impl SlackApp {
         self.current_user_id = user_id.clone();
         self.connection_id = None;
         self.channels.clear();
+        self.calls = Default::default();
         self.typing_users.clear();
         self.active_huddle = None;
         self.backend.send(BackendCommand::Connect { user_id });
@@ -667,31 +1251,53 @@ impl SlackApp {
     }
 
     pub fn toggle_active_channel_star(&mut self, cx: &mut Context<Self>) {
-        if let Some(ch) = self
-            .channels
-            .iter_mut()
-            .find(|c| c.id == self.active_channel_id)
-        {
-            ch.starred = !ch.starred;
-            cx.notify();
-        }
+        use fast_slack_core::Place;
+        let Some(starred) = self.active_channel().map(|c| c.starred) else {
+            return;
+        };
+        let target = if starred { Place::Default } else { Place::Favorites };
+        self.move_to(target, cx);
     }
 
     pub fn toggle_canvas_pane(&mut self, cx: &mut Context<Self>) {
-        self.right_pane = if self.right_pane == RightPane::Canvas {
-            RightPane::None
-        } else {
-            RightPane::Canvas
-        };
+        let channel_id = self.active_channel_id.clone();
+        self.act(Action::Canvas { channel_id });
         cx.notify();
     }
 
+    /// What Enter and the send button both do: save the message being
+    /// edited, or send a new one.
+    pub fn submit_composer(&mut self, text: String, cx: &mut Context<Self>) {
+        match self.editing.take() {
+            Some((channel_id, message_id)) => {
+                self.act(Action::Edit {
+                    channel_id,
+                    message_id,
+                    text,
+                });
+                cx.notify();
+            }
+            None if !self.pending_here().is_empty() => self.send_files(text, cx),
+            None if !text.is_empty() => self.send_channel_message(text, cx),
+            None => {}
+        }
+    }
+
     pub fn send_channel_message(&mut self, text: String, cx: &mut Context<Self>) {
+        self.leave_anchor(cx);
         let channel_id = self.active_channel_id.clone();
         let optimistic = self.make_optimistic_message(&channel_id, &text, None);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f64());
+        self.dm_latest.insert(channel_id.clone(), now);
 
         // Instant optimistic echo for sub-8ms perceived latency
-        if let Some(ch) = self.channels.iter_mut().find(|c| c.id == channel_id) {
+        self.schedule_note = None;
+        // A command is not a message: no echo.
+        if !text.starts_with('/')
+            && let Some(ch) = self.channels.iter_mut().find(|c| c.id == channel_id)
+        {
             ch.messages.push(optimistic);
         }
 
@@ -732,7 +1338,7 @@ impl SlackApp {
         cx.notify();
     }
 
-    fn make_optimistic_message(
+    pub fn make_optimistic_message(
         &self,
         channel_id: &str,
         text: &str,
@@ -762,11 +1368,29 @@ impl SlackApp {
             reply_count: 0,
             reactions: Vec::new(),
             pending: true,
+            previews: Vec::new(),
+            edited: false,
         }
     }
 
     pub fn open_thread(&mut self, parent_message_id: String, cx: &mut Context<Self>) {
+        // A reply has no thread of its own: stay in its parent's.
+        let parent_message_id = self
+            .active_channel()
+            .and_then(|ch| {
+                ch.threads.iter().find_map(|(parent, replies)| {
+                    replies
+                        .iter()
+                        .any(|m| m.id == parent_message_id)
+                        .then(|| parent.clone())
+                })
+            })
+            .unwrap_or(parent_message_id);
+        if self.right_pane != RightPane::Thread(parent_message_id.clone()) {
+            self.thread_input.update(cx, |input, cx| input.clear(cx));
+        }
         let channel_id = self.active_channel_id.clone();
+        self.calls.open = false;
         self.right_pane = RightPane::Thread(parent_message_id.clone());
         self.backend.send(BackendCommand::LoadThread {
             channel_id,
@@ -826,12 +1450,16 @@ impl SlackApp {
 
     pub fn toggle_huddle_for_active_channel(&mut self, cx: &mut Context<Self>) {
         let channel_id = self.active_channel_id.clone();
+        if self.is_self_dm(&channel_id) {
+            return;
+        }
         if let Some(h) = &self.active_huddle
             && h.channel_id == channel_id
         {
             self.backend.send(BackendCommand::LeaveHuddle);
             return;
         }
+        self.calls.open = false;
         self.right_pane = RightPane::Huddle;
         self.backend
             .send(BackendCommand::StartOrJoinHuddle { channel_id });
@@ -861,6 +1489,10 @@ impl SlackApp {
     ) {
         let mods = &event.keystroke.modifiers;
         let key = event.keystroke.key.as_str();
+        if self.files_key(key, mods.platform, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if mods.platform {
             match key {
                 "k" => {
@@ -869,6 +1501,10 @@ impl SlackApp {
                     } else {
                         self.open_quick_switcher(window, cx);
                     }
+                    cx.stop_propagation();
+                }
+                "n" => {
+                    self.create_shortcut(mods.shift, window, cx);
                     cx.stop_propagation();
                 }
                 "1" => {
@@ -887,14 +1523,33 @@ impl SlackApp {
                     self.navigate_forward(cx);
                     cx.stop_propagation();
                 }
+                "," => {
+                    self.open_profile_side(crate::profile_menu::Side::Preferences, window, cx);
+                    cx.stop_propagation();
+                }
+                "j" if mods.shift => {
+                    self.open_profile_side(crate::profile_menu::Side::Downloads, window, cx);
+                    cx.stop_propagation();
+                }
                 _ => {}
             }
         } else if key == "escape" {
+            // The menu closes alone: an edit in progress stays.
+            if self.context_menu.is_some() {
+                self.close_context_menu(window, cx);
+                return;
+            }
             if self.quick_switcher_open {
                 self.close_quick_switcher(cx);
             }
             self.workspace_menu_open = false;
             self.profile_menu_open = false;
+            self.create = Default::default();
+            self.channel_menu_open = false;
+            self.bell_menu_open = false;
+            self.add_menu_open = false;
+            self.section_menu_open = false;
+            self.cancel_editing(cx);
             cx.notify();
         }
     }
@@ -930,6 +1585,15 @@ impl Focusable for SlackApp {
 impl Render for SlackApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.record_frame_timing(window, cx);
+        if !cx.has_active_drag() {
+            self.dragging = None;
+        }
+        if let Some(focus) = self.restore_focus.take() {
+            window.focus(&focus);
+        }
+        if std::mem::take(&mut self.profile.refocus) {
+            window.focus(&self.focus_handle);
+        }
         let t = self.theme;
 
         div()
@@ -966,14 +1630,8 @@ impl Render for SlackApp {
                             .border_color(t.rail_border)
                             .flex()
                             .flex_row()
-                            // Conversation sidebar (channels, groups, DMs, huddle mini-bar)
-                            .child(self.render_sidebar(cx))
-                            // Center message stage + composer
-                            .child(self.render_message_stage(window, cx))
-                            // Optional right contextual pane (Thread / Canvas / Huddle Stage)
-                            .when(self.right_pane != RightPane::None, |d| {
-                                d.child(self.render_right_pane(cx))
-                            }),
+                            // Sidebar, conversation and right pane of the current view
+                            .children(self.render_main_view(window, cx)),
                     ),
             )
             // Popovers & overlays
@@ -981,10 +1639,21 @@ impl Render for SlackApp {
                 d.child(self.render_workspace_popover(cx))
             })
             .when(self.profile_menu_open, |d| {
-                d.child(self.render_profile_popover(cx))
+                let max_height = window.viewport_size().height - px(48.0);
+                d.child(self.render_profile_menu(max_height, cx))
             })
+            .when(self.create.open, |d| d.child(self.render_create_menu(cx)))
             .when(self.quick_switcher_open, |d| {
                 d.child(self.render_quick_switcher(cx))
             })
+            .when(self.context_menu.is_some(), |d| {
+                d.child(gpui::deferred(self.render_context_menu(window, cx)))
+            })
+            .when(self.emoji_picker.is_some(), |d| {
+                d.child(gpui::deferred(self.render_emoji_picker(cx)))
+            })
+            .children(self.file_overlays(window, cx))
+            .children(self.schedule_overlay(cx).map(gpui::deferred))
+            .children(self.focus_panel(cx).map(gpui::deferred))
     }
 }

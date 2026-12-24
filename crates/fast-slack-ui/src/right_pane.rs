@@ -9,6 +9,8 @@ impl SlackApp {
         let title = match &self.right_pane {
             RightPane::Thread(_) => "Thread",
             RightPane::Canvas => "Canvas",
+            RightPane::Panel => self.panel.0,
+            RightPane::Search => "Recherche",
             RightPane::Huddle => "Huddle",
             RightPane::None => "",
         };
@@ -81,7 +83,10 @@ impl SlackApp {
                     self.render_thread_pane(parent_id, cx).into_any_element()
                 }
                 RightPane::Canvas => self.render_canvas_pane(cx).into_any_element(),
+                RightPane::Panel if self.panel.0 == "Fichiers" => self.conversation_files(cx),
+                RightPane::Panel => self.render_panel(cx).into_any_element(),
                 RightPane::Huddle => self.render_huddle_stage_pane(cx).into_any_element(),
+                RightPane::Search => self.search_pane_body(cx),
                 RightPane::None => div().into_any_element(),
             })
     }
