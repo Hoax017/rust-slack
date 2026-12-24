@@ -210,17 +210,17 @@ impl SlackApp {
                 .absolute()
                 .left(px(10.0))
                 .bottom(px(10.0))
-                .px_2()
-                .py_1()
+                .px_3()
+                .py_1p5()
                 .rounded(px(6.0))
                 .bg(gpui::rgba(0x000000B3))
-                .text_size(px(13.0))
+                .text_size(px(16.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(rgb(0xFFFFFF))
                 .child(format!("▶{length}"))
         });
         // The room is kept while the preview downloads, so the feed stays put.
-        let frame = frame.relative().children(badge);
+        let frame = frame.relative();
         let player = file.is_video().then(|| self.inline_anchor(&file.download)).flatten();
         frame.w(px(w.max(80.0))).h(px(h.max(44.0))).bg(t.surface_bg).children(player).when_some(
             fast_slack_core::avatars::photo(&file.thumb),
@@ -233,6 +233,8 @@ impl SlackApp {
                 )
             },
         )
+        // After the picture, which would otherwise hide it.
+        .children(badge)
     }
 
     fn file_card(&self, file: &FileAttachment) -> gpui::Div {
