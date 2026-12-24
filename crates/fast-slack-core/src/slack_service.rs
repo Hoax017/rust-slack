@@ -283,11 +283,11 @@ fn section_infos(sections: &[Value]) -> Vec<SectionInfo> {
         .enumerate()
         .filter_map(|(position, s)| {
             let stars = s["type"].as_str() == Some("stars");
-            let name = s["name"].as_str().unwrap_or("");
-            if !stars && (s["type"].as_str() != Some("standard") || name.is_empty()) {
+            let (name, emoji) = section_title(s);
+            let shown = matches!(s["type"].as_str(), Some("standard" | CONNECT));
+            if !stars && (!shown || name.is_empty()) {
                 return None;
             }
-            let emoji = s["emoji"].as_str().unwrap_or("").trim_matches(':');
             Some(SectionInfo {
                 id: s["channel_section_id"].as_str()?.to_string(),
                 position,
@@ -304,6 +304,39 @@ fn section_infos(sections: &[Value]) -> Vec<SectionInfo> {
 fn section_label(emoji: &str, name: &str) -> String {
     crate::shortcode::emoji_char(emoji)
         .map_or_else(|| name.to_string(), |e| format!("{e}  {name}"))
+}
+
+/// Slack sends its "external connections" section unnamed and empty.
+const CONNECT: &str = "slack_connect";
+
+/// What a section is called and its emoji.
+fn section_title(section: &Value) -> (&str, &str) {
+    match section["type"].as_str() {
+        Some(CONNECT) => ("Connexions externes", "office"),
+        _ => (
+            section["name"].as_str().unwrap_or(""),
+            section["emoji"].as_str().unwrap_or("").trim_matches(':'),
+        ),
+    }
+}
+
+/// Fills that section, as the official client does, with what is shared with
+/// another organisation and filed nowhere else.
+fn fill_connect(sections: &mut [Value], conversations: &[Value]) {
+    let filed: HashSet<String> = sections
+        .iter()
+        .flat_map(|s| s["channel_ids_page"]["channel_ids"].as_array().into_iter().flatten())
+        .filter_map(|id| id.as_str().map(str::to_string))
+        .collect();
+    let shared: Vec<&str> = conversations
+        .iter()
+        .filter(|c| c["is_ext_shared"] == true)
+        .filter_map(|c| c["id"].as_str())
+        .filter(|id| !filed.contains(*id))
+        .collect();
+    for section in sections.iter_mut().filter(|s| s["type"] == CONNECT) {
+        section["channel_ids_page"] = json!({"channel_ids": shared, "count": shared.len()});
+    }
 }
 
 /// Marks the favorites `stars.list` knows of: the stars section can be partial.
@@ -337,12 +370,11 @@ fn apply_sections(channels: &mut [SlackChannel], sections: &[Value]) {
         let total = section["channel_ids_page"]["count"].as_u64().unwrap_or(0);
         // No names or ids in logs.
         tracing::info!(kind, listed = ids.len(), total, "sidebar section");
-        let name = section["name"].as_str().unwrap_or("");
+        let (name, emoji) = section_title(section);
         for channel in channels.iter_mut().filter(|c| ids.contains(c.id.as_str())) {
             if kind == "stars" {
                 channel.starred = true;
             } else if !name.is_empty() {
-                let emoji = section["emoji"].as_str().unwrap_or("").trim_matches(':');
                 let label = section_label(emoji, name);
                 channel.section = Some((position, label));
             }
@@ -797,7 +829,8 @@ async fn run(
     if api.cfg.cookie.is_some() {
         load_stars(&api, &mut channels).await;
         match load_sections(&api).await {
-            Ok(found) => {
+            Ok(mut found) => {
+                fill_connect(&mut found, &raw_channels);
                 apply_sections(&mut channels, &found);
                 sections = section_infos(&found);
             }

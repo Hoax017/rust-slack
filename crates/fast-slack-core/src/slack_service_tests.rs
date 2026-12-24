@@ -711,3 +711,18 @@ fn a_refused_completed_filter_keeps_the_items_in_progress() {
     assert!(list.completed_error.is_some());
     assert_eq!(list.entries.len(), 1);
 }
+
+#[test]
+fn external_conversations_fill_their_section_unless_filed() {
+    let mut sections = vec![
+        json!({"type": "standard", "channel_ids_page": {"channel_ids": ["C2"]}}),
+        json!({"type": "slack_connect", "channel_ids_page": {"channel_ids": []}}),
+    ];
+    let conversations = [
+        json!({"id": "C1", "is_ext_shared": true}),
+        json!({"id": "C2", "is_ext_shared": true}),
+        json!({"id": "C3", "is_ext_shared": false}),
+    ];
+    fill_connect(&mut sections, &conversations);
+    assert_eq!(sections[1]["channel_ids_page"]["channel_ids"], json!(["C1"]));
+}
