@@ -140,6 +140,7 @@ impl SlackApp {
                 view.cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.remember_attachment(&opened);
+                        this.pending_video = Some((url.clone(), !opened.thumb.is_empty()));
                         this.act(Action::Video { url: url.clone() });
                         this.schedule_note = Some("Chargement de la vidéo…".into());
                         cx.notify();
@@ -213,7 +214,8 @@ impl SlackApp {
         });
         // The room is kept while the preview downloads, so the feed stays put.
         let frame = frame.relative().children(badge);
-        frame.w(px(w.max(80.0))).h(px(h.max(44.0))).bg(t.surface_bg).when_some(
+        let player = file.is_video().then(|| self.inline_anchor(&file.download)).flatten();
+        frame.w(px(w.max(80.0))).h(px(h.max(44.0))).bg(t.surface_bg).children(player).when_some(
             fast_slack_core::avatars::photo(&file.thumb),
             |d, path| {
                 d.child(

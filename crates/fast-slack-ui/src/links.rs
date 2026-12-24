@@ -161,12 +161,18 @@ impl SlackApp {
                 }));
             [play.into_any_element(), open.into_any_element()]
         });
+        let player_key = key.to_string();
         filled(frame, &p.image)
             .children(buttons.into_iter().flatten())
+            .children(self.inline_anchor(key))
             .id(SharedString::from(format!("link-picture-{key}")))
             .cursor_pointer()
-            .on_click(cx.listener(move |_, _, _, cx| {
-                if embed.is_empty() || !crate::video_window::open(&embed) {
+            .on_click(cx.listener(move |this, _, _, cx| {
+                // Only an address that `embed_url` itself would have built.
+                if fast_slack_core::video::embed_url(&embed).as_deref() == Some(embed.as_str()) {
+                    let source = crate::inline_player::Source::Embed(embed.clone());
+                    this.play_inline(player_key.clone(), source, cx);
+                } else {
                     cx.open_url(&link);
                 }
             }))

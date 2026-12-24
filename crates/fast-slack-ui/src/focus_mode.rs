@@ -13,7 +13,9 @@ const DURATIONS: [(&str, u32); 4] = [
 ];
 
 /// The moon's tooltip.
-pub struct FocusTip;
+pub struct FocusTip {
+    pub on: bool,
+}
 
 impl gpui::Render for FocusTip {
     fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -24,9 +26,15 @@ impl gpui::Render for FocusTip {
             .bg(gpui::rgb(0x1A1D21))
             .text_color(gpui::rgb(0xFFFFFF))
             .text_size(px(12.0))
-            .child("Activer le mode concentration")
-            .child("Interrompt les notifications (une semaine)")
-            .child("et réduit les badges et le gras.")
+            .child(if self.on {
+                "Quitter le mode concentration"
+            } else {
+                "Activer le mode concentration"
+            })
+            .when(!self.on, |d| {
+                d.child("Interrompt les notifications (une semaine)")
+                    .child("et réduit les badges et le gras.")
+            })
     }
 }
 

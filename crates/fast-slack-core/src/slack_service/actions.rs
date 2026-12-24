@@ -205,9 +205,10 @@ pub(super) async fn run(
                 crate::own::record_download(&path);
                 Some(BackendUpdate::Downloaded { path })
             }
-            Action::Video { url } => Some(BackendUpdate::VideoReady(
-                cache_private(api, &url, "fast-slack-video", "mp4").await?,
-            )),
+            Action::Video { url } => Some(BackendUpdate::VideoReady {
+                path: cache_private(api, &url, "fast-slack-video", "mp4").await?,
+                url,
+            }),
             Action::Audio { url } => Some(BackendUpdate::AudioReady {
                 path: cache_private(api, &url, "fast-slack-audio", "m4a").await?,
                 url,

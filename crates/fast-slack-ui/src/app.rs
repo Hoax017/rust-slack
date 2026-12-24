@@ -126,6 +126,9 @@ pub struct SlackApp {
     pub custom_emojis: Vec<String>,
     pub slash_commands: Vec<(String, String)>,
     pub schedule_menu_open: bool,
+    pub inline: std::rc::Rc<std::cell::RefCell<crate::inline_player::Inline>>,
+    /// The video being downloaded, and whether its card can hold the player.
+    pub pending_video: Option<(String, bool)>,
     pub date_menu: crate::date_menu::DateMenu,
     pub conv_files: crate::conv_files::ConvFiles,
     pub focus_mode: crate::focus_mode::FocusMode,
@@ -575,6 +578,8 @@ impl SlackApp {
             focus_mode: Default::default(),
             conv_files: Default::default(),
             date_menu: Default::default(),
+            inline: Default::default(),
+            pending_video: None,
             format_bar_hidden: false,
             bell_menu_open: false,
             sections: Vec::new(),
@@ -859,7 +864,14 @@ impl SlackApp {
             BackendUpdate::Saved(update) => self.saved_update(update, cx),
             BackendUpdate::Files(update) => self.files_update(update),
             BackendUpdate::AudioReady { url, path } => self.clip_downloaded(url, &path, cx),
-            BackendUpdate::VideoReady(path) => self.play_video(&path),
+            BackendUpdate::VideoReady { url, path } => match self.pending_video.take() {
+                Some((asked, true)) if asked == url => {
+                    self.schedule_note = None;
+                    self.play_inline(url, crate::inline_player::Source::File(path), cx);
+                }
+                Some((asked, false)) if asked == url => self.play_video(&path),
+                other => self.pending_video = other,
+            },
             BackendUpdate::UploadDone { path } => self.upload_done(&path),
             BackendUpdate::UploadFailed {
                 channel_id,
@@ -1595,6 +1607,7 @@ impl Render for SlackApp {
             window.focus(&self.focus_handle);
         }
         let t = self.theme;
+        self.inline_begin();
 
         div()
             .track_focus(&self.focus_handle)
@@ -1655,5 +1668,6 @@ impl Render for SlackApp {
             .children(self.file_overlays(window, cx))
             .children(self.schedule_overlay(cx).map(gpui::deferred))
             .children(self.focus_panel(cx).map(gpui::deferred))
+            .child(self.inline_end())
     }
 }

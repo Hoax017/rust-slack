@@ -15,6 +15,7 @@ mod files_view;
 mod clip_window;
 mod conv_files;
 mod date_menu;
+mod inline_player;
 mod focus_mode;
 mod huddle_window;
 mod links;
@@ -128,10 +129,6 @@ fn main() {
     }
     if std::env::args().any(|a| a == "--huddle-probe") {
         huddle_window::run(true);
-    }
-    // And for the video player: it is only ever given a player address.
-    if std::env::args().nth(1).as_deref() == Some("--video") {
-        video_window::run(&std::env::args().nth(2).unwrap_or_default());
     }
     // The clip recorder, given the file to write.
     if std::env::args().nth(1).as_deref() == Some("--clip")

@@ -161,7 +161,13 @@ impl SlackApp {
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .tooltip(|_, cx| gpui::AppContext::new(cx, |_| crate::focus_mode::FocusTip).into())
+                            .tooltip({
+                                let on = self.focused();
+                                move |_, cx| {
+                                    let tip = crate::focus_mode::FocusTip { on };
+                                    gpui::AppContext::new(cx, |_| tip).into()
+                                }
+                            })
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_focus(cx)))
                             .child(mono_icon(
                                 "icons/moon-stars.svg",
