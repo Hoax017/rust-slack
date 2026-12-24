@@ -134,6 +134,8 @@ pub struct SlackApp {
     pub focus_mode: crate::focus_mode::FocusMode,
     pub search_pane: crate::search_pane::SearchPane,
     pub schedule_modal: Option<crate::schedule_modal::ScheduleModal>,
+    /// Open with `Some(copied)`.
+    pub mcp_help: Option<bool>,
     pub format_bar_hidden: bool,
     pub bell_menu_open: bool,
     pub sections: Vec<SectionInfo>,
@@ -577,6 +579,7 @@ impl SlackApp {
             slash_commands: Vec::new(),
             schedule_menu_open: false,
             schedule_modal: None,
+            mcp_help: None,
             search_pane: Default::default(),
             focus_mode: Default::default(),
             conv_files: Default::default(),
@@ -1672,6 +1675,7 @@ impl Render for SlackApp {
             .children(self.file_overlays(window, cx))
             .children(self.schedule_overlay(cx).map(gpui::deferred))
             .children(self.focus_panel(cx).map(gpui::deferred))
+            .children(self.mcp_help.map(|copied| self.render_mcp_help(copied, cx)))
             .child(self.inline_end())
     }
 }

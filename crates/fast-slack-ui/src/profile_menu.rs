@@ -850,13 +850,23 @@ impl SlackApp {
                 self.profile_row("profile-mcp")
                     .child("Serveur MCP (Claude)")
                     .child(self.hint(if on { "Activé" } else { "Désactivé" }))
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        if let Err(e) = fast_slack_core::mcp::set_enabled(!on) {
-                            eprintln!("MCP server switch: {e}");
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        match fast_slack_core::mcp::set_enabled(!on) {
+                            // Just switched on: show how to use it.
+                            Ok(()) if !on => this.open_mcp_help(cx),
+                            Ok(()) => {}
+                            Err(e) => eprintln!("MCP server switch: {e}"),
                         }
                         cx.notify();
                     })),
             );
+            if on {
+                menu = menu.child(
+                    self.profile_row("profile-mcp-help")
+                        .child("Commande d'installation pour Claude")
+                        .on_click(cx.listener(|this, _, _, cx| this.open_mcp_help(cx))),
+                );
+            }
         }
         if slack {
             menu = menu.child(

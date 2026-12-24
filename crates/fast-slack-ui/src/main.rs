@@ -16,6 +16,7 @@ mod clip_window;
 mod conv_files;
 mod date_menu;
 mod inline_player;
+mod mcp_help;
 mod focus_mode;
 mod huddle_window;
 mod links;

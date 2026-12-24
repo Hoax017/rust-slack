@@ -217,6 +217,7 @@ impl SlackApp {
             || self.workspace_menu_open
             || self.create.open
             || self.schedule_modal.is_some()
+            || self.mcp_help.is_some()
             || self.date_menu.open.is_some()
             || self.focus_mode.panel_open;
         canvas(
