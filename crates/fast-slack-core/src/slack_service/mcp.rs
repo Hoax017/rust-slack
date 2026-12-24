@@ -92,6 +92,23 @@ fn arg<'a>(args: &'a Value, name: &str) -> Result<&'a str> {
         .with_context(|| format!("missing argument: {name}"))
 }
 
+/// What a file of a message is, without its content.
+fn file(f: &Value) -> Value {
+    let kind = match f["subtype"].as_str() {
+        Some("slack_audio") => "voice message",
+        Some("slack_video") => "video clip",
+        _ => f["mimetype"].as_str().unwrap_or("file"),
+    };
+    let mut out = json!({"name": f["name"], "type": kind, "link": f["permalink"]});
+    if let Some(ms) = f["duration_ms"].as_u64() {
+        out["seconds"] = json!(ms / 1000);
+    }
+    if let Some(said) = f["transcription"]["preview"]["content"].as_str() {
+        out["transcript"] = json!(said);
+    }
+    out
+}
+
 fn limit(args: &Value) -> String {
     args["limit"].as_u64().unwrap_or(20).clamp(1, 100).to_string()
 }
@@ -152,6 +169,11 @@ impl Server {
             if !m[from].is_null() {
                 out[to] = m[from].clone();
             }
+        }
+        // Without these, a voice message or a file reads as an empty message.
+        let files: Vec<Value> = m["files"].as_array().into_iter().flatten().map(file).collect();
+        if !files.is_empty() {
+            out["files"] = files.into();
         }
         out
     }
@@ -339,6 +361,18 @@ mod tests {
     fn channel(id: &str, name: &str) -> SlackChannel {
         parse_channel(&json!({"id": id, "name": name, "is_member": true}), "U1", &HashMap::new())
             .expect("a channel")
+    }
+
+    #[test]
+    fn a_voice_message_is_described() {
+        let described = file(&json!({
+            "name": "audio_message.m4a", "subtype": "slack_audio", "duration_ms": 17400,
+            "permalink": "https://example.slack.com/files/x",
+            "transcription": {"preview": {"content": "bonjour"}},
+        }));
+        assert_eq!(described["type"], "voice message");
+        assert_eq!(described["seconds"], 17);
+        assert_eq!(described["transcript"], "bonjour");
     }
 
     #[tokio::test]
