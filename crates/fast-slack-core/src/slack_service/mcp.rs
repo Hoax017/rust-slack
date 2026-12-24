@@ -310,6 +310,18 @@ impl Server {
                 }
                 json!({"done": true})
             }
+            "my_presence" => {
+                let said = api.get("users.getPresence", &[]).await?;
+                json!({
+                    // What the real-time socket announced: what others see.
+                    "announced_active": super::keep_active::announced_active().is_some(),
+                    // Slack's answer about ourselves, which lags or disagrees.
+                    "get_presence": said["presence"],
+                    "manual_away": said["manual_away"],
+                    "connections": said["connection_count"],
+                    "stay_active_enabled": crate::active::enabled(),
+                })
+            }
             "open_conversation" => {
                 let channel = self.channel(args)?;
                 let _ = self.tx.send(BackendUpdate::OpenConversation(channel)).await;

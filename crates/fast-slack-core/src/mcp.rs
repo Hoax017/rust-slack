@@ -101,6 +101,7 @@ pub fn tools() -> Vec<Value> {
         tool("mark_read", "Mark a conversation read up to a message.", json!({"channel": channel(), "ts": ts()}), &["channel", "ts"], Write),
         tool("set_status", "Set your status. Empty text and emoji clear it.", json!({"text": text("Status text."), "emoji": text("Name without colons."), "minutes": {"type": "integer"}}), &["text"], Write),
         tool("pause_notifications", "Pause notifications; 0 resumes them.", json!({"minutes": {"type": "integer"}}), &["minutes"], Write),
+        tool("my_presence", "Whether Slack currently shows you as active.", json!({}), &[], Read),
         tool("open_conversation", "Show a conversation in the Fast Slack window.", json!({"channel": channel()}), &["channel"], Write),
     ]
 }
