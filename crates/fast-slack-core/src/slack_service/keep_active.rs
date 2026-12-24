@@ -20,13 +20,19 @@ static ACTIVE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// What other people are shown. `users.getPresence` about ourselves keeps
 /// answering "away" while Slack announces "active".
+/// Set when that announcement changes, for our own dot to follow at once.
+pub(super) static CHANGED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
 pub(super) fn announced_active() -> Option<String> {
     ACTIVE.lock().ok()?.clone()
 }
 
 fn announce(who: Option<String>) {
-    if let Ok(mut active) = ACTIVE.lock() {
+    if let Ok(mut active) = ACTIVE.lock()
+        && *active != who
+    {
         *active = who;
+        CHANGED.notify_one();
     }
 }
 

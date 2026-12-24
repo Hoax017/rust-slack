@@ -83,7 +83,10 @@ pub(super) async fn watch(api: Arc<Api>, tx: async_channel::Sender<BackendUpdate
             }
             Err(e) => tracing::debug!(error = %e, "own presence unavailable"),
         }
-        tokio::time::sleep(PRESENCE_EVERY).await;
+        tokio::select! {
+            _ = tokio::time::sleep(PRESENCE_EVERY) => {}
+            _ = super::keep_active::CHANGED.notified() => {}
+        }
     }
 }
 
