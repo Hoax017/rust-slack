@@ -101,6 +101,7 @@ impl SlackApp {
                             if !this.closed_sections.remove(&key) {
                                 this.closed_sections.insert(key.clone());
                             }
+                            crate::app::remember_closed_sections(&this.closed_sections);
                         },
                     )
                     .into_any_element(),

@@ -87,6 +87,7 @@ impl SlackApp {
         // A closed section would hide what was just moved into it.
         if let Some(s) = self.sections.iter().find(|s| Some(&s.id) == to.as_ref()) {
             self.closed_sections.remove(&s.label);
+            crate::app::remember_closed_sections(&self.closed_sections);
         }
         self.show_place(&channel_id);
         self.act(Action::Move {

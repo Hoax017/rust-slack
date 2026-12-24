@@ -33,6 +33,29 @@ fn remember_channel(channel_id: &str) {
     }
 }
 
+/// The sidebar sections left collapsed, one label per line.
+fn closed_sections_file() -> Option<std::path::PathBuf> {
+    Some(last_channel_file()?.with_file_name("closed_sections"))
+}
+
+fn closed_sections() -> std::collections::HashSet<String> {
+    closed_sections_file()
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .map(|text| text.lines().map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+pub(crate) fn remember_closed_sections(closed: &std::collections::HashSet<String>) {
+    // Losing it only means finding them open next time.
+    if let Some(file) = closed_sections_file()
+        && let Some(dir) = file.parent()
+    {
+        let mut labels: Vec<&str> = closed.iter().map(String::as_str).collect();
+        labels.sort_unstable();
+        let _ = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(file, labels.join("\n")));
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavTab {
     Home,
@@ -557,7 +580,7 @@ impl SlackApp {
             quick_switcher_open: false,
             show_perf_hud: bench_scroll,
             starred_open: true,
-            closed_sections: Default::default(),
+            closed_sections: closed_sections(),
             channels_open: true,
             window_active: false,
             dms_open: true,
