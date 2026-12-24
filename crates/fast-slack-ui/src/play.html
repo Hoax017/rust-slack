@@ -2,23 +2,37 @@
 <html lang="fr"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' fastslack:; media-src blob:">
 <style>
-  body { margin: 0; background: #000; color: #fff; font: 14px -apple-system, sans-serif; display: flex; flex-direction: column; height: 100vh; }
-  video { flex: 1; min-height: 0; width: 100%; }
-  .controls { padding: 8px 14px 12px; background: #1a1d21; }
-  input[type=range] { width: 100%; accent-color: #1d9bd1; }
-  .row { display: flex; gap: 14px; align-items: center; }
-  button, select { border: 0; border-radius: 6px; padding: 6px 10px; font: inherit; font-weight: 700; background: #35373b; color: #fff; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff; font: 700 13px -apple-system, sans-serif; user-select: none; -webkit-user-select: none; }
+  video { width: 100%; height: 100%; object-fit: contain; }
+  .bar, .corner { position: absolute; transition: opacity .2s; opacity: 0; }
+  body:hover .bar, body:hover .corner, body.paused .bar, body.paused .corner { opacity: 1; }
+  .bar { left: 8px; right: 8px; bottom: 8px; padding: 8px 10px 4px; border-radius: 10px; background: rgba(26,29,33,.82); }
+  .corner { top: 8px; right: 8px; display: flex; gap: 6px; }
+  .window .corner { display: none; }
+  .corner button { background: rgba(26,29,33,.82); width: 32px; height: 32px; justify-content: center; }
+  input[type=range] { -webkit-appearance: none; display: block; width: 100%; height: 4px; margin: 0; border-radius: 2px; background: #9a9b9e; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 5px; background: #1d9bd1; }
+  .row { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
+  button, select { display: flex; gap: 6px; align-items: center; border: 0; border-radius: 6px; padding: 4px 6px; font: inherit; background: none; color: #fff; cursor: pointer; }
+  button:hover, select:hover { background: rgba(255,255,255,.14); }
+  select { -webkit-appearance: none; }
+  svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .filled { fill: currentColor; stroke: none; }
   .space { flex: 1; }
 </style></head>
-<body>
+<body class="paused">
 <video id="view" autoplay playsinline></video>
-<div class="controls">
+<div class="corner">
+  <button id="full" title="Agrandir"><svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+  <button id="close" title="Fermer"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+</div>
+<div class="bar">
   <input id="seek" type="range" min="0" max="1000" value="0">
   <div class="row">
-    <button id="play">❙❙</button><span id="time">Chargement…</span>
-    <button id="sound">🔊</button><span class="space"></span>
-    <select id="speed"><option value="1">1x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option></select>
-    <button id="full">⤢</button>
+    <button id="play"><svg class="filled" viewBox="0 0 24 24"><path id="glyph" d="M7 4v16l13-8z"/></svg><span id="time">Chargement…</span></button>
+    <button id="sound" title="Son"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path id="waves" d="M16.5 8.5a5 5 0 0 1 0 7"/></svg></button>
+    <span class="space"></span>
+    <select id="speed"><option value="1">1x ⌄</option><option value="1.25">1.25x ⌄</option><option value="1.5">1.5x ⌄</option><option value="2">2x ⌄</option></select>
   </div>
 </div>
 <script>
@@ -26,17 +40,25 @@
 const $ = (id) => document.getElementById(id), view = $("view");
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const length = () => (isFinite(view.duration) ? view.duration : 0);
+const send = (m) => window.ipc && window.ipc.postMessage(m);
+if (!location.search.includes("inline")) document.body.classList.add("window");
+// The length until it starts, then where it is, as Slack does.
 view.ontimeupdate = view.ondurationchange = () => {
-  $("time").textContent = `${clock(view.currentTime)} / ${clock(length())}`;
+  $("time").textContent = clock(view.currentTime || length());
   if (length()) $("seek").value = (view.currentTime / length()) * 1000;
 };
-view.onplay = () => ($("play").textContent = "❙❙");
-view.onpause = () => ($("play").textContent = "▶");
+const playing = (on) => {
+  document.body.classList.toggle("paused", !on);
+  $("glyph").setAttribute("d", on ? "M6 4h4v16H6zM14 4h4v16h-4z" : "M7 4v16l13-8z");
+};
+view.onplay = () => playing(true);
+view.onpause = () => playing(false);
 $("play").onclick = view.onclick = () => (view.paused ? view.play() : view.pause());
 $("seek").oninput = () => { if (length()) view.currentTime = ($("seek").value / 1000) * length(); };
-$("sound").onclick = () => { view.muted = !view.muted; $("sound").textContent = view.muted ? "🔇" : "🔊"; };
+$("sound").onclick = () => { view.muted = !view.muted; $("waves").style.display = view.muted ? "none" : ""; };
 $("speed").onchange = () => (view.playbackRate = Number($("speed").value));
-$("full").onclick = () => view.webkitEnterFullscreen && view.webkitEnterFullscreen();
+$("full").onclick = () => { view.pause(); send("window"); };
+$("close").onclick = () => { view.pause(); send("close"); };
 // Read whole: a custom scheme cannot serve the pieces a player asks for.
 fetch("video").then((r) => r.blob()).then((b) => {
   view.src = URL.createObjectURL(new Blob([b], { type: "video/mp4" }));

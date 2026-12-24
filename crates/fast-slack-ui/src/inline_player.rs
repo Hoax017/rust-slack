@@ -30,9 +30,11 @@ pub struct Inline {
     /// Whether the card was wholly on screen in this frame.
     seen: bool,
     building: bool,
+    asked: Option<async_channel::Sender<String>>,
 }
 
-fn build(source: Source, window: &Window) -> wry::Result<WebView> {
+/// `asked` receives what the player's own buttons want of the app.
+fn build(source: Source, asked: async_channel::Sender<String>, window: &Window) -> wry::Result<WebView> {
     let builder = WebViewBuilder::new()
         .with_visible(false)
         .with_autoplay(true)
@@ -51,7 +53,10 @@ fn build(source: Source, window: &Window) -> wry::Result<WebView> {
                     .insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
                 response
             })
-            .with_url("fastslack://localhost/play.html")
+            .with_url("fastslack://localhost/play.html?inline")
+            .with_ipc_handler(move |request| {
+                let _ = asked.try_send(request.into_body());
+            })
             .with_navigation_handler(|url| url.starts_with("fastslack://"))
             .build_as_child(window),
         Source::Embed(address) => {
@@ -88,6 +93,36 @@ impl SlackApp {
         let mut state = self.inline.borrow_mut();
         state.wanted = Some((key, self.active_channel_id.clone(), source));
         state.view = None;
+        let (sender, asked) = async_channel::bounded(1);
+        state.asked = Some(sender);
+        drop(state);
+        // Ends when the player is replaced: its sender goes with it.
+        cx.spawn(async move |this, cx| {
+            if let Ok(what) = asked.recv().await {
+                let _ = this.update(cx, |this, cx| this.stop_inline(&what, cx));
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn stop_inline(&mut self, what: &str, cx: &mut Context<Self>) {
+        let mut inline = self.inline.borrow_mut();
+        let file = match inline.wanted.take() {
+            Some((_, _, Source::File(file))) => Some(file),
+            _ => None,
+        };
+        if let Some((_, view)) = inline.view.take() {
+            let _ = view.focus_parent();
+        }
+        inline.asked = None;
+        drop(inline);
+        // "Agrandir": the same video, in its own window.
+        if what == "window"
+            && let Some(file) = file
+        {
+            self.play_video(&file);
+        }
         cx.notify();
     }
 
@@ -129,8 +164,9 @@ impl SlackApp {
                         _ if !inline.building => {
                             inline.building = true;
                             let (state, key, source) = (state.clone(), key.clone(), source.clone());
+                            let Some(asked) = inline.asked.clone() else { return };
                             window.on_next_frame(move |window, _| {
-                                let made = build(source, window);
+                                let made = build(source, asked, window);
                                 let mut inline = state.borrow_mut();
                                 inline.building = false;
                                 match made {
@@ -148,6 +184,8 @@ impl SlackApp {
                 },
             )
             .absolute()
+            .top_0()
+            .left_0()
             .size_full()
             .into_any_element(),
         )

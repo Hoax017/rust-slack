@@ -49,6 +49,8 @@ fn local_file(path: &Path) -> FileAttachment {
     }
 }
 
+const VIDEO_W: f32 = 480.0;
+
 /// Fits a picture in the preview box without enlarging it.
 fn fit(width: u32, height: u32) -> (f32, f32) {
     if width == 0 || height == 0 {
@@ -193,7 +195,12 @@ impl SlackApp {
                     .rounded(px(8.0)),
             );
         }
-        let (w, h) = fit(file.width, file.height);
+        // Videos get a large card, for their player to fit, as in Slack.
+        let (w, h) = match file.is_video() {
+            true => (VIDEO_W, VIDEO_W * 9.0 / 16.0),
+            false => fit(file.width, file.height),
+        };
+        let fill = if file.is_video() { ObjectFit::Cover } else { ObjectFit::Contain };
         let badge = file.is_video().then(|| {
             let length = match file.seconds {
                 0 => String::new(),
@@ -222,7 +229,7 @@ impl SlackApp {
                     img(path)
                         .size_full()
                         .rounded(px(8.0))
-                        .object_fit(ObjectFit::Contain),
+                        .object_fit(fill),
                 )
             },
         )
