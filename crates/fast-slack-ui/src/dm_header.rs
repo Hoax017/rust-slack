@@ -37,32 +37,27 @@ impl SlackApp {
             || channel
                 .dm_peer_id(&self.current_user_id)
                 .is_some_and(|peer| self.dms.paused.contains(peer));
-        let dot = div()
+        let dot = if snoozed {
+            crate::components::paused_badge(
+                online,
+                t.presence_green,
+                t.text_muted,
+                t.canvas_bg,
+            )
             .absolute()
-            .right(px(-3.0))
+            .right(px(-5.0))
             .bottom(px(-3.0))
-            .size(px(11.0))
-            .rounded_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .map(|d| {
-                if snoozed {
-                    d.bg(t.canvas_bg)
-                        .text_size(px(10.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(if online { t.presence_green } else { t.text_muted })
-                        .child(crate::components::mono_icon(
-                            "icons/z.svg",
-                            8.0,
-                            if online { t.presence_green } else { t.text_muted },
-                        ))
-                } else if online {
-                    d.bg(t.presence_green).border_2().border_color(t.canvas_bg)
-                } else {
-                    d.bg(t.canvas_bg).border_2().border_color(t.text_muted)
-                }
-            });
+        } else {
+            div()
+                .absolute()
+                .right(px(-3.0))
+                .bottom(px(-3.0))
+                .size(px(11.0))
+                .rounded_full()
+                .border_2()
+                .border_color(if online { t.canvas_bg } else { t.text_muted })
+                .bg(if online { t.presence_green } else { t.canvas_bg })
+        };
         user_avatar(
             id,
             peer.map_or_else(|| "DM".to_string(), |u| u.initials.clone()),

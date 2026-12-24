@@ -637,6 +637,7 @@ impl SlackApp {
             }
             BackendUpdate::SyncedState { users, channels } => {
                 self.users = users;
+                self.follow_own_presence();
                 self.channels = channels;
                 // This list may predate moves made since it was read.
                 let moved: Vec<String> = self.places.keys().cloned().collect();
@@ -785,6 +786,7 @@ impl SlackApp {
                 if let Some(u) = self.users.get_mut(&user_id) {
                     u.online = online;
                 }
+                self.follow_own_presence();
             }
             BackendUpdate::ChannelCanvasUpdated { channel_id, canvas } => {
                 if let Some(ch) = self.channels.iter_mut().find(|c| c.id == channel_id) {
@@ -833,7 +835,10 @@ impl SlackApp {
                     at: Instant::now(),
                 });
             }
-            BackendUpdate::Own(update) => self.apply_own_update(update, cx),
+            BackendUpdate::Own(update) => {
+                self.apply_own_update(update, cx);
+                self.follow_own_presence();
+            }
             BackendUpdate::DmActivity(latest) => self.dm_latest.extend(latest),
             BackendUpdate::DmPreview {
                 channel_id,

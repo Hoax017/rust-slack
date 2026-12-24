@@ -319,6 +319,16 @@ impl SlackApp {
         }
     }
 
+    /// Our own entry says what the menu says: the list of people is polled far
+    /// more slowly.
+    pub(crate) fn follow_own_presence(&mut self) {
+        if let Some(presence) = self.profile.presence
+            && let Some(me) = self.users.get_mut(&self.current_user_id)
+        {
+            me.online = !presence.away;
+        }
+    }
+
     fn profile_row(&self, id: impl Into<SharedString>) -> Stateful<gpui::Div> {
         let t = self.theme;
         div()

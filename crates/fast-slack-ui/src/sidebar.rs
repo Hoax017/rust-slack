@@ -612,45 +612,28 @@ impl SlackApp {
                             } else {
                                 self.dms.paused.contains(uid)
                             };
+                            let mark = if paused {
+                                crate::components::paused_badge(
+                                    online,
+                                    t.presence_green,
+                                    t.sidebar_text_muted,
+                                    row_bg,
+                                )
+                                .right(px(-5.0))
+                                .bottom(px(-3.0))
+                            } else {
+                                div()
+                                    .right(px(-2.0))
+                                    .bottom(px(-2.0))
+                                    .size(px(8.0))
+                                    .rounded_full()
+                                    .bg(if online { t.presence_green } else { row_bg })
+                                    .border_1()
+                                    .border_color(if online { row_bg } else { t.sidebar_text_muted })
+                            };
                             user_avatar(uid, initials, color, 20.0, 4.0, 10.0)
                                 .relative()
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .right(px(-2.0))
-                                        .bottom(px(-2.0))
-                                        .size(px(if paused { 11.0 } else { 8.0 }))
-                                        .when(paused, |d| {
-                                            d.flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .text_size(px(8.0))
-                                                .line_height(px(8.0))
-                                                .font_weight(FontWeight::BOLD)
-                                                .text_color(if online {
-                                                    rgb(0xFFFFFF).into()
-                                                } else {
-                                                    t.sidebar_text_active
-                                                })
-                                                .child(mono_icon(
-                                                    "icons/z.svg",
-                                                    7.0,
-                                                    if online {
-                                                        gpui::Hsla::from(rgb(0xFFFFFF))
-                                                    } else {
-                                                        t.sidebar_text_active.into()
-                                                    },
-                                                ))
-                                        })
-                                        .rounded_full()
-                                        .bg(if online { t.presence_green } else { row_bg })
-                                        .border_1()
-                                        .border_color(if online {
-                                            row_bg
-                                        } else {
-                                            t.sidebar_text_muted
-                                        }),
-                                )
+                                .child(mark.absolute())
                                 .into_any_element()
                         }
                     })

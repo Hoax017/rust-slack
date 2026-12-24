@@ -185,12 +185,22 @@ impl SlackApp {
                             .relative()
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_profile_menu(cx)))
-                            .child(
+                            .child(if self.snoozed {
+                                crate::components::paused_badge(
+                                    !self.profile.presence.is_some_and(|p| p.away),
+                                    t.presence_green,
+                                    t.rail_text_muted,
+                                    t.rail_bg,
+                                )
+                                .absolute()
+                                .right(px(-5.0))
+                                .bottom(px(-3.0))
+                            } else {
                                 div()
                                     .absolute()
                                     .right(px(-3.0))
                                     .bottom(px(-3.0))
-                                    .size(px(if self.snoozed { 15.0 } else { 12.0 }))
+                                    .size(px(12.0))
                                     .rounded_full()
                                     .bg(t.presence_green)
                                     .border_2()
@@ -199,17 +209,7 @@ impl SlackApp {
                                     .when(self.profile.presence.is_some_and(|p| p.away), |d| {
                                         d.bg(t.rail_bg).border_color(t.rail_text_muted)
                                     })
-                                    .when(self.snoozed, |d| {
-                                        d.flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .text_size(px(10.0))
-                                            .line_height(px(10.0))
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(rgb(0xFFFFFF))
-                                            .child(mono_icon("icons/z.svg", 9.0, rgb(0xFFFFFF)))
-                                    }),
-                            ),
+                            }),
                     ),
             )
     }

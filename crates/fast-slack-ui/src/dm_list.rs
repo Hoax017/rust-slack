@@ -596,26 +596,15 @@ impl SlackApp {
             });
         div().flex_none().size(px(36.0)).child(
             face(id, 36.0, 13.0).relative().child(if paused {
-                mark.flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(8.0))
-                    .line_height(px(8.0))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(if online {
-                        rgb(0xFFFFFF).into()
-                    } else {
-                        t.sidebar_text_active
-                    })
-                    .child(crate::components::mono_icon(
-                        "icons/z.svg",
-                        7.0,
-                        if online {
-                            gpui::Hsla::from(rgb(0xFFFFFF))
-                        } else {
-                            t.sidebar_text_active.into()
-                        },
-                    ))
+                crate::components::paused_badge(
+                    online,
+                    t.presence_green,
+                    t.sidebar_text_muted,
+                    t.sidebar_bg,
+                )
+                .absolute()
+                .right(px(-5.0))
+                .bottom(px(-3.0))
             } else {
                 mark
             }),

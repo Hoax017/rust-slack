@@ -96,3 +96,29 @@ pub fn icon_btn(
 pub fn v_divider(color: impl Into<Hsla>) -> Div {
     div().w(px(1.0)).h(px(16.0)).bg(color.into())
 }
+
+/// Slack's "notifications paused" mark: an open ring (a green dot when active)
+/// with a "Z" in its opening, cut out of the avatar's corner. `bg` is what lies
+/// behind the avatar.
+pub fn paused_badge(
+    online: bool,
+    green: impl Into<Hsla>,
+    muted: impl Into<Hsla>,
+    bg: impl Into<Hsla>,
+) -> Div {
+    let (green, muted, bg) = (green.into(), muted.into(), bg.into());
+    let cut = || div().absolute().bg(bg);
+    let layer = |path: &'static str, color: Hsla| {
+        mono_icon(path, 16.0, color).absolute().left_0().top_0()
+    };
+    let mark = div()
+        .size(px(16.0))
+        .child(cut().left_0().bottom_0().size(px(13.0)).rounded_full())
+        .child(cut().right_0().top_0().size(px(8.0)).rounded(px(3.0)));
+    let mark = if online {
+        mark.child(layer("icons/presence-paused-dot.svg", green))
+    } else {
+        mark
+    };
+    mark.child(layer("icons/presence-paused.svg", muted))
+}
