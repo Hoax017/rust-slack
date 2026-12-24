@@ -2,7 +2,7 @@
 use crate::app::{RightPane, SlackApp};
 use crate::components::mono_icon;
 use fast_slack_core::{
-    Action, BackendCommand, PanelKind, PanelRow, PanelTarget, SectionInfo, remap_section,
+    Action, BackendCommand, PanelKind, PanelTarget, SectionInfo, remap_section,
 };
 use gpui::{Context, div, prelude::*, px};
 
@@ -57,42 +57,28 @@ impl SlackApp {
         cx.notify();
     }
 
-    /// The directory needs no request: the people are already known.
-    pub fn open_directory(&mut self, cx: &mut Context<Self>) {
-        let mut people: Vec<_> = self.users.values().filter(|u| !u.deactivated).collect();
-        people.sort_by_key(|u| u.name.to_lowercase());
-        let rows = people
-            .into_iter()
-            .map(|u| PanelRow {
-                title: u.name.clone(),
-                detail: u.handle.clone(),
-                target: Some(PanelTarget::User(u.id.clone())),
+    /// The direct message with someone, created if there is none yet.
+    pub(crate) fn open_person(&mut self, user: String, cx: &mut Context<Self>) {
+        self.leave_full_views();
+        let existing = self
+            .channels
+            .iter()
+            .find(|c| {
+                c.member_ids.len() <= 2
+                    && c.dm_peer_id(&self.current_user_id) == Some(user.as_str())
             })
-            .collect();
-        self.panel = ("Annuaire", Some(rows));
-        self.panel_kind = None;
-        self.right_pane = RightPane::Panel;
-        cx.notify();
+            .map(|c| c.id.clone());
+        match existing {
+            Some(id) => self.select_channel(id, cx),
+            None => self.act(Action::OpenDm { user_id: user }),
+        }
     }
 
     fn open_target(&mut self, target: PanelTarget, cx: &mut Context<Self>) {
         match target {
             PanelTarget::Url(url) => cx.open_url(&url),
             PanelTarget::Channel(id) => self.select_channel(id, cx),
-            PanelTarget::User(user) => {
-                let existing = self
-                    .channels
-                    .iter()
-                    .find(|c| {
-                        c.member_ids.len() <= 2
-                            && c.dm_peer_id(&self.current_user_id) == Some(user.as_str())
-                    })
-                    .map(|c| c.id.clone());
-                match existing {
-                    Some(id) => self.select_channel(id, cx),
-                    None => self.act(Action::OpenDm { user_id: user }),
-                }
-            }
+            PanelTarget::User(user) => self.open_person(user, cx),
         }
     }
 

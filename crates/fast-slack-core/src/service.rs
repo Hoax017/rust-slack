@@ -121,6 +121,8 @@ impl NotifyPrefs {
 /// Secondary actions, only meaningful against Slack.
 #[derive(Debug, Clone)]
 pub enum Action {
+    /// What the "Répertoires" page asks for.
+    Directory(crate::directory::DirectoryRequest),
     Threads(crate::threads::ThreadsAction),
     /// Read the "Activité" list again now.
     RefreshActivity,
@@ -250,6 +252,10 @@ pub struct DmPreview {
 #[derive(Debug, Clone)]
 pub enum BackendCommand {
     Action(Action),
+    /// Photos to download, by their key.
+    LoadFaces {
+        ids: Vec<String>,
+    },
     /// The rows of the direct message list on screen that miss something:
     /// (conversation, time of its last message), and the people across them.
     DmVisible {
@@ -353,6 +359,7 @@ pub struct CallEntry {
 
 #[derive(Debug, Clone)]
 pub enum BackendUpdate {
+    Directory(crate::directory::DirectoryUpdate),
     /// The answer to `Action::Image`; no path when it could not be fetched.
     ImageReady {
         url: String,
@@ -751,6 +758,7 @@ async fn run_backend_loop(
                     | BackendCommand::UploadFiles { .. }
                     | BackendCommand::DeleteMessage { .. }
                     | BackendCommand::LoadEmojis { .. }
+                    | BackendCommand::LoadFaces { .. }
                     | BackendCommand::ScheduleMessage { .. }
                     | BackendCommand::SearchChannel { .. }
                     | BackendCommand::MarkRead { .. }

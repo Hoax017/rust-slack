@@ -4,6 +4,7 @@
 //! need the browser session.
 
 mod actions;
+mod directory;
 mod calls;
 mod dms;
 mod file_hub;
@@ -780,6 +781,12 @@ async fn run(
         .filter_map(parse_user)
         .map(|u| (u.id.clone(), u))
         .collect();
+    // Larger ones for the directory's cards, fetched only when shown.
+    for member in &members {
+        if let Some((id, url)) = member["id"].as_str().zip(member["profile"]["image_192"].as_str()) {
+            photos.insert(format!("big:{id}"), url.to_string());
+        }
+    }
     let raw_channels = api
         .paged(
             "users.conversations",
@@ -1085,6 +1092,9 @@ async fn run(
             }
             BackendCommand::DmVisible { previews, peers } => {
                 dm_rows.send_replace(dms::Visible { previews, peers });
+            }
+            BackendCommand::LoadFaces { ids } => {
+                load_photos(&api, &session, &tx, ids.iter().map(String::as_str));
             }
             BackendCommand::LoadEmojis { names } => {
                 request_emojis(&api, &session, &tx, names.iter().map(String::as_str));
@@ -1715,6 +1725,8 @@ fn parse_user(v: &Value) -> Option<UserProfile> {
     user.status_emoji = replace_emojis(&first(&[&p["status_emoji"]]).unwrap_or_default());
     user.name = name;
     user.deactivated = v["deleted"].as_bool() == Some(true);
+    user.bot = v["is_bot"].as_bool() == Some(true) || id == "USLACKBOT";
+    user.team = v["team_id"].as_str().unwrap_or_default().to_string();
     Some(user)
 }
 

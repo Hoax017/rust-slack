@@ -7,6 +7,7 @@ mod composer;
 mod conversation_menu;
 mod create_menu;
 mod dm_header;
+mod directory;
 mod dm_list;
 mod emoji_picker;
 mod extras;

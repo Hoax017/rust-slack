@@ -37,6 +37,10 @@ impl SlackApp {
             NavTab::Activity => self.render_activity(window, cx),
             NavTab::Files => self.render_files_view(cx),
             NavTab::Lists => vec![self.render_lists_view(cx).into_any_element()],
+            NavTab::Directory => vec![
+                self.render_sidebar(cx).into_any_element(),
+                self.render_directory(window, cx),
+            ],
         }
     }
 
@@ -81,7 +85,7 @@ impl SlackApp {
     /// The drafts and huddle stages only exist beside a conversation: leave a
     /// view that has no room for them.
     pub fn leave_full_views(&mut self) {
-        if matches!(self.active_nav, NavTab::Activity | NavTab::Files | NavTab::Lists) {
+        if matches!(self.active_nav, NavTab::Activity | NavTab::Files | NavTab::Lists | NavTab::Directory) {
             self.active_nav = NavTab::Home;
         }
     }
@@ -102,7 +106,7 @@ impl SlackApp {
             self.dm_list_hidden();
         }
         match view {
-            NavTab::Home | NavTab::Dms => {}
+            NavTab::Home | NavTab::Dms | NavTab::Directory => {}
             NavTab::Activity => self.act(Action::RefreshActivity),
             NavTab::Files => self.open_files_view(cx),
             NavTab::Lists => self.load_saved(),

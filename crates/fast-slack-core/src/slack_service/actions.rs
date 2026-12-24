@@ -38,6 +38,10 @@ pub(super) async fn run(
                 outbox::run(api, session, tx, action).await;
                 None
             }
+            Action::Directory(request) => {
+                super::directory::run(api, session, tx, request).await;
+                None
+            }
             Action::Files(request) => {
                 super::file_hub::run(api, session, tx, request).await;
                 None

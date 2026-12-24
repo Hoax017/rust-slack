@@ -63,6 +63,7 @@ pub enum NavTab {
     Activity,
     Files,
     Lists,
+    Directory,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,6 +158,7 @@ pub struct SlackApp {
     pub focus_mode: crate::focus_mode::FocusMode,
     pub search_pane: crate::search_pane::SearchPane,
     pub schedule_modal: Option<crate::schedule_modal::ScheduleModal>,
+    pub directory: crate::directory::Directory,
     /// Open with `Some(copied)`.
     pub mcp_help: Option<bool>,
     pub format_bar_hidden: bool,
@@ -602,6 +604,7 @@ impl SlackApp {
             slash_commands: Vec::new(),
             schedule_menu_open: false,
             schedule_modal: None,
+            directory: Default::default(),
             mcp_help: None,
             search_pane: Default::default(),
             focus_mode: Default::default(),
@@ -891,6 +894,7 @@ impl SlackApp {
                 }
             }
             BackendUpdate::OpenUrl(url) => cx.open_url(&url),
+            BackendUpdate::Directory(update) => self.directory_update(update),
             BackendUpdate::ImageReady { url, path } => self.picture_ready(url, path, cx),
             BackendUpdate::Downloaded { path } => {
                 self.schedule_note = Some("Fichier dans Téléchargements".into());
@@ -1180,8 +1184,8 @@ impl SlackApp {
         {
             ch.messages.clear();
         }
-        // "Fichiers" shows no conversation: leave it.
-        if self.active_nav == NavTab::Files {
+        // "Fichiers" and "Répertoires" show no conversation: leave them.
+        if matches!(self.active_nav, NavTab::Files | NavTab::Directory) {
             self.active_nav = NavTab::Home;
         }
         if self.active_channel_id != channel_id {

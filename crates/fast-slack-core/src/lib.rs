@@ -1,6 +1,7 @@
 pub mod active;
 pub mod activity;
 pub mod avatars;
+pub mod directory;
 pub mod file_hub;
 pub mod mcp;
 pub mod model;
@@ -19,6 +20,7 @@ pub mod video;
 pub use file_hub::{FilesRequest, FilesUpdate, HubFile};
 pub use activity::{ActivityFeed, ActivityItem, ActivityKind};
 pub use model::*;
+pub use directory::*;
 pub use outbox::{OutboxAction, OutboxDraft, OutboxUpdate, SentMessage};
 pub use places::{Place, Places};
 pub use shortcode::emoji_char;

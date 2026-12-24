@@ -111,6 +111,10 @@ pub struct UserProfile {
     pub online: bool,
     /// Account closed: its name is shown struck through.
     pub deactivated: bool,
+    /// An app, not a person.
+    pub bot: bool,
+    /// Their workspace: another one for Slack Connect people.
+    pub team: String,
 }
 
 impl UserProfile {
@@ -143,6 +147,8 @@ impl UserProfile {
             initials,
             online,
             deactivated: false,
+            bot: false,
+            team: String::new(),
         }
     }
 
@@ -158,6 +164,8 @@ impl UserProfile {
             initials: compute_initials(id),
             online: false,
             deactivated: false,
+            bot: false,
+            team: String::new(),
         }
     }
 }
