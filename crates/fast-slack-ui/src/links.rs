@@ -1,13 +1,16 @@
 //! The cards of unfurled links, under a message.
 use crate::app::SlackApp;
-use fast_slack_core::{LinkPreview, avatars};
-use gpui::{Context, FontWeight, ObjectFit, SharedString, div, img, prelude::*, px, rgb, rgba};
+use crate::theme::SlackTheme;
+use fast_slack_core::{Action, LinkPreview, SlackMessage, avatars};
+use gpui::{Context, Render, Window, FontWeight, ObjectFit, SharedString, div, img, prelude::*, px, rgb, rgba};
 
 const CARD_W: f32 = 500.0;
 /// The card's width without its padding and border.
 const PICTURE_W: f32 = CARD_W - 26.0;
 const PICTURE_MAX_H: f32 = 360.0;
-const THUMB: f32 = 72.0;
+/// A card with a picture on its side.
+const WIDE_W: f32 = 700.0;
+const SIDE: f32 = 108.0;
 
 fn picture_height(width: u32, height: u32) -> f32 {
     if width == 0 || height == 0 {
@@ -39,19 +42,109 @@ fn over_picture(size: f32, text: f32, glyph: &'static str) -> gpui::Div {
 impl SlackApp {
     pub fn link_cards(
         &self,
-        message_id: &str,
-        previews: &[LinkPreview],
+        key: &str,
+        message: &SlackMessage,
         cx: &mut Context<Self>,
     ) -> Vec<gpui::Div> {
-        previews
+        let own = message.user_id == self.current_user_id && !message.pending;
+        message
+            .previews
             .iter()
             .enumerate()
-            .map(|(i, preview)| self.link_card(&format!("{message_id}-{i}"), preview, cx))
+            .map(|(i, preview)| {
+                let key = format!("{key}-{i}");
+                let group = SharedString::from(format!("preview-{key}"));
+                let card = self.link_card(&key, preview, cx);
+                let hover = (preview.id > 0 && !preview.video)
+                    .then(|| CardTip { preview: preview.clone(), theme: self.theme });
+                let card = div()
+                    .id(SharedString::from(format!("link-hover-{key}")))
+                    .child(card)
+                    .when_some(hover, |d, tip| {
+                        d.tooltip(move |_, cx| {
+                            let tip = tip.clone();
+                            cx.new(|_| tip).into()
+                        })
+                    });
+                let close = (own && preview.id > 0)
+                    .then(|| self.remove_button(&key, group.clone(), message, preview.id, cx));
+                div()
+                    .group(group)
+                    .relative()
+                    .w(px(if preview.video || preview.large { CARD_W } else { WIDE_W }))
+                    .max_w_full()
+                    .child(card)
+                    .children(close)
+            })
             .collect()
+    }
+
+    /// The cross over a card's corner, shown when the card is under the mouse.
+    fn remove_button(
+        &self,
+        key: &str,
+        group: SharedString,
+        message: &SlackMessage,
+        attachment: u64,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let t = self.theme;
+        let (channel_id, message_id) = (message.channel_id.clone(), message.id.clone());
+        div()
+            .id(SharedString::from(format!("link-remove-{key}")))
+            .absolute()
+            .top_0()
+            .right(px(-8.0))
+            .size(px(20.0))
+            .rounded_full()
+            .bg(t.surface_bg)
+            .border_1()
+            .border_color(t.border)
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(11.0))
+            .text_color(t.text_primary)
+            .cursor_pointer()
+            .invisible()
+            .group_hover(group, |s| s.visible())
+            .child("✕")
+            .tooltip(move |_, cx| {
+                let tip = RemoveTip { theme: t };
+                cx.new(|_| tip).into()
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.remove_preview(&channel_id, &message_id, attachment, cx);
+            }))
+    }
+
+    fn remove_preview(
+        &mut self,
+        channel_id: &str,
+        message_id: &str,
+        attachment: u64,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(ch) = self.channels.iter_mut().find(|c| c.id == channel_id) {
+            let replies = ch.threads.values_mut().flatten();
+            for message in ch.messages.iter_mut().chain(replies).filter(|m| m.id == message_id) {
+                message.previews.retain(|p| p.id != attachment);
+            }
+        }
+        self.act(Action::RemovePreview {
+            channel_id: channel_id.to_string(),
+            message_id: message_id.to_string(),
+            attachment,
+        });
+        cx.notify();
     }
 
     fn link_card(&self, key: &str, p: &LinkPreview, cx: &mut Context<Self>) -> gpui::Div {
         let t = self.theme;
+        if p.bar {
+            return self.app_card(key, p, cx);
+        }
         let link = p.url.clone();
         let line = |text: &str, size: f32| {
             div().w_full().truncate().text_size(px(size)).child(text.to_string())
@@ -75,23 +168,23 @@ impl SlackApp {
         if !p.author.is_empty() {
             words = words.child(line(&p.author, 13.0).text_color(t.text_secondary));
         }
-        if !p.service.is_empty() {
-            words = words.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .when_some(avatars::photo(&p.service_icon), |d, path| {
-                        d.child(img(path).size(px(14.0)).rounded(px(3.0)))
-                    })
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(t.text_muted)
-                            .child(p.service.clone()),
-                    ),
-            );
-        }
+        let service = (!p.service.is_empty()).then(|| {
+            div()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .when_some(avatars::photo(&p.service_icon), |d, path| {
+                    d.child(img(path).size(px(14.0)).rounded(px(3.0)))
+                })
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(t.text_muted)
+                        .child(p.service.clone()),
+                )
+        });
+        let (above, below) = if p.video { (service, None) } else { (None, service) };
+        words = words.children(above);
         // A video is described by its picture.
         if !p.text.is_empty() && !p.video {
             words = words.child(
@@ -103,16 +196,40 @@ impl SlackApp {
                     .child(p.text.clone()),
             );
         }
-        let small = (!p.large && !p.image.is_empty()).then(|| {
-            let frame = div()
-                .flex_none()
-                .size(px(THUMB))
-                .rounded(px(8.0))
-                .overflow_hidden()
-                .bg(t.surface_hover);
-            filled(frame, &p.image)
-        });
+        words = words.children(below);
+        let small = !p.large && !p.image.is_empty();
         let picture = (p.large && !p.image.is_empty()).then(|| self.link_picture(key, p, cx));
+        // A small picture fills the card's right side, as high as the card.
+        if small && picture.is_none() {
+            let thumb = avatars::photo(&p.image).map(|path| {
+                img(path)
+                    .size_full()
+                    .rounded_tr(px(11.0))
+                    .rounded_br(px(11.0))
+                    .object_fit(ObjectFit::Cover)
+            });
+            return div()
+                .mt_1()
+                .w(px(WIDE_W))
+                .max_w_full()
+                .min_h(px(SIDE))
+                .flex()
+                .rounded(px(12.0))
+                .bg(t.surface_bg)
+                .border_1()
+                .border_color(t.border)
+                .child(words.p_3().justify_center())
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(SIDE))
+                        .rounded_tr(px(11.0))
+                        .rounded_br(px(11.0))
+                        .bg(t.surface_hover)
+                        .relative()
+                        .child(div().absolute().inset_0().children(thumb)),
+                );
+        }
         div()
             .mt_1()
             .w(px(CARD_W))
@@ -125,8 +242,57 @@ impl SlackApp {
             .bg(t.surface_bg)
             .border_1()
             .border_color(t.border)
-            .child(div().flex().items_start().gap_3().child(words).children(small))
+            .child(words)
             .children(picture)
+    }
+
+    /// An app's words beside a bar: title, a few lines, who and when.
+    fn app_card(&self, key: &str, p: &LinkPreview, cx: &mut Context<Self>) -> gpui::Div {
+        let t = self.theme;
+        let link = p.url.clone();
+        let bar = p.color.map_or(t.border, |c| rgb(c).into());
+        let words = div()
+            .id(SharedString::from(format!("link-card-{key}")))
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_0p5()
+            .cursor_pointer()
+            .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&link)))
+            .when(!p.title.is_empty(), |d| {
+                d.child(
+                    div()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(t.link_blue)
+                        .child(p.title.clone()),
+                )
+            })
+            .when(!p.text.is_empty(), |d| {
+                d.child(div().w_full().line_clamp(4).text_color(t.text_primary).child(p.text.clone()))
+            })
+            .when(!p.footer.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .text_size(px(12.0))
+                        .text_color(t.text_muted)
+                        .when_some(avatars::photo(&p.footer_icon), |d, path| {
+                            d.child(img(path).size(px(16.0)).rounded(px(3.0)))
+                        })
+                        .child(p.footer.clone()),
+                )
+            });
+        div()
+            .mt_1()
+            .w(px(WIDE_W))
+            .max_w_full()
+            .flex()
+            .gap_3()
+            .child(div().flex_none().w(px(4.0)).rounded_full().bg(bar))
+            .child(words)
     }
 
     /// The wide picture; a video's plays in the floating window.
@@ -176,6 +342,87 @@ impl SlackApp {
                     cx.open_url(&link);
                 }
             }))
+    }
+}
+
+/// The larger look at a card under the mouse.
+#[derive(Clone)]
+struct CardTip {
+    preview: LinkPreview,
+    theme: SlackTheme,
+}
+
+impl Render for CardTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let (p, t) = (&self.preview, self.theme);
+        let width = 340.0;
+        let height = if p.width == 0 || p.height == 0 {
+            190.0
+        } else {
+            (width * p.height as f32 / p.width as f32).min(240.0)
+        };
+        let picture = avatars::photo(&p.image).map(|path| {
+            img(path).w(px(width)).h(px(height)).object_fit(ObjectFit::Cover)
+        });
+        let from = if p.service.is_empty() { &p.footer } else { &p.service };
+        let icon = if p.service.is_empty() { &p.footer_icon } else { &p.service_icon };
+        div()
+            .w(px(width + 2.0))
+            .flex()
+            .flex_col()
+            .rounded(px(8.0))
+            .overflow_hidden()
+            .bg(t.surface_bg)
+            .border_1()
+            .border_color(t.border)
+            .shadow_lg()
+            .text_color(t.text_primary)
+            .child(
+                div()
+                    .p_3()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().font_weight(FontWeight::BOLD).line_clamp(2).child(p.title.clone()))
+                    .when(!p.text.is_empty(), |d| {
+                        d.child(div().text_size(px(13.0)).line_clamp(3).child(p.text.clone()))
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .text_size(px(12.0))
+                            .text_color(t.text_muted)
+                            .when_some(avatars::photo(icon), |d, path| {
+                                d.child(img(path).size(px(14.0)).rounded(px(3.0)))
+                            })
+                            .child(from.clone()),
+                    ),
+            )
+            .children(picture)
+    }
+}
+
+struct RemoveTip {
+    theme: SlackTheme,
+}
+
+impl Render for RemoveTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme;
+        div()
+            .px_3()
+            .py_2()
+            .rounded(px(8.0))
+            .bg(t.surface_bg)
+            .border_1()
+            .border_color(t.border)
+            .shadow_lg()
+            .text_size(px(13.0))
+            .font_weight(FontWeight::BOLD)
+            .text_color(t.text_primary)
+            .child("Supprimer l'aperçu")
     }
 }
 

@@ -882,7 +882,7 @@ impl SlackApp {
                                 .child("(modifié)"),
                         )
                     })
-                    .children(self.link_cards(&msg.id, &msg.previews, cx))
+                    .children(self.link_cards(&msg.id, msg, cx))
                     .when(!msg.reactions.is_empty(), |d| {
                         d.child(
                             div()

@@ -874,7 +874,7 @@ impl SlackApp {
             .when(msg.edited, |d| {
                 d.child(div().text_size(px(12.0)).text_color(t.text_muted).child("(modifié)"))
             })
-            .children(self.link_cards(&id, &msg.previews, cx))
+            .children(self.link_cards(&id, msg, cx))
             .when(!chips.is_empty(), |d| {
                 d.child(div().mt_1().flex().flex_wrap().gap_1().children(chips))
             });

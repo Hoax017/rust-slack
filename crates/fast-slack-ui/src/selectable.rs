@@ -2,7 +2,7 @@
 //! time, inside one message body.
 
 use crate::text_input::word_at;
-use gpui::{
+use gpui::{Bounds, TransformationMatrix, canvas, point, px, size, 
     AnyElement, App, FocusHandle, Global, HighlightStyle, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, SharedString, StyledText, div, prelude::*,
 };
@@ -87,6 +87,10 @@ pub fn clear(cx: &mut App) {
     }
 }
 
+/// Left empty before a bare address, for the chain drawn there.
+pub const LINK_ROOM: &str = "\u{2003}\u{2009}";
+const CHAIN: f32 = 14.0;
+
 /// One line of a message body, `styles` being its own marks, in order.
 pub fn line(
     key: SharedString,
@@ -101,18 +105,52 @@ pub fn line(
         .try_global::<Selection>()
         .filter(|s| s.key == key.as_ref())
         .and_then(|s| part(s.anchor, s.head, n, text.len()));
+    let colors: Vec<(Range<usize>, Option<gpui::Hsla>)> =
+        styles.iter().map(|(r, s)| (r.clone(), s.color)).collect();
+    let color_at = |i: usize| colors.iter().find(|(r, _)| r.contains(&i)).and_then(|(_, c)| *c);
     let styled = StyledText::new(SharedString::from(text.clone()))
         .with_highlights(overlay(styles, selected, selection_color));
     let layout = styled.layout().clone();
     let (down, moved, up) = (layout.clone(), layout.clone(), layout);
     let (down_key, move_key, up_key) = (key.clone(), key.clone(), key);
     let links = lines[n].links.clone();
+    let chains: Vec<(usize, Option<gpui::Hsla>)> = links
+        .iter()
+        .filter(|l| lines[n].text[l.range.clone()].starts_with(LINK_ROOM))
+        .map(|l| (l.range.start, color_at(l.range.start)))
+        .collect();
+    let drawn = styled.layout().clone();
+    let chains = canvas(
+        |_, _, _| {},
+        move |_, _, window, cx| {
+            for (index, color) in chains {
+                let Some(at) = drawn.position_for_index(index) else {
+                    continue;
+                };
+                let top = at.y + (drawn.line_height() - px(CHAIN)) / 2.0;
+                let bounds = Bounds::new(point(at.x + px(1.0), top), size(px(CHAIN), px(CHAIN)));
+                let color = color.unwrap_or_else(|| window.text_style().color);
+                // A missing icon only leaves the room empty.
+                let _ = window.paint_svg(
+                    bounds,
+                    "icons/link.svg".into(),
+                    TransformationMatrix::unit(),
+                    color,
+                    cx,
+                );
+            }
+        },
+    )
+    .absolute()
+    .size_full();
     div()
+        .relative()
         .w_full()
         .min_w_0()
-        .min_h(gpui::px(22.0))
+        .min_h(px(22.0))
         .cursor_text()
         .child(styled)
+        .child(chains)
         .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, window, cx| {
             let index = down
                 .index_for_position(event.position)

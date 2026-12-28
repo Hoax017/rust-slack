@@ -227,6 +227,11 @@ pub(super) async fn run(
                 parse_channel(&body["channel"], &session.me, &session.users)
                     .map(|c| BackendUpdate::OpenChannel(Box::new(c)))
             }
+            Action::RemovePreview { channel_id, message_id, attachment } => {
+                let body = json!({ "channel": channel_id, "ts": message_id, "attachment": attachment });
+                api.post("chat.deleteAttachment", body).await?;
+                None
+            }
             Action::OpenDm { user_id } => {
                 let body = api
                     .post("conversations.open", json!({ "users": user_id }))

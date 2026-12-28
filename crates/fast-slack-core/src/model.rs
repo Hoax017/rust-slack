@@ -205,6 +205,8 @@ pub struct SlackMessage {
 /// What Slack knows of a link in a message. Missing strings are empty.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LinkPreview {
+    /// Its number among the message's attachments: what removing it names.
+    pub id: u64,
     /// Always `http` or `https`.
     pub url: String,
     pub title: String,
@@ -220,6 +222,12 @@ pub struct LinkPreview {
     pub video: bool,
     /// Player page of a YouTube or Vimeo video, see `video::embed_url`.
     pub embed: String,
+    /// What an app (Notion, Jira…) says of its link: a bar, not a card.
+    pub bar: bool,
+    /// The colour of that bar, when the app gives one.
+    pub color: Option<u32>,
+    pub footer: String,
+    pub footer_icon: String,
 }
 
 impl SlackMessage {

@@ -165,6 +165,12 @@ pub enum Action {
         channel_id: String,
         message_id: String,
     },
+    /// Take a link's card off one of one's own messages.
+    RemovePreview {
+        channel_id: String,
+        message_id: String,
+        attachment: u64,
+    },
     Edit {
         channel_id: String,
         message_id: String,

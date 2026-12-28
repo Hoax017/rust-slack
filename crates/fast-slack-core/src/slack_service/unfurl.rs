@@ -27,7 +27,7 @@ fn link_preview(a: &Value, users: &HashMap<String, UserProfile>) -> Option<LinkP
     let shown = |key: &str| replace_emojis(&decode_text(&unlink(raw(key)), users));
     let line = |key: &str| shown(key).split_whitespace().collect::<Vec<_>>().join(" ");
     let web = |s: &&str| s.starts_with("https://") || s.starts_with("http://");
-    let unfurled = [raw("from_url"), raw("original_url")].into_iter().find(web)?;
+    let unfurled = [raw("from_url"), raw("original_url"), raw("app_unfurl_url")].into_iter().find(web)?;
     let url = Some(raw("title_link")).filter(web).unwrap_or(unfurled);
 
     let video_html = raw("video_html");
@@ -71,11 +71,49 @@ fn link_preview(a: &Value, users: &HashMap<String, UserProfile>) -> Option<LinkP
         text.truncate(cut);
         text.push('…');
     }
-    let title = line("title");
+    let mut title = line("title");
+    let mut footer = line("footer");
+    let mut footer_icon = raw("footer_icon").to_string();
+    // Apps may describe their link in blocks instead.
+    if title.is_empty() && text.is_empty() {
+        let mut sections = Vec::new();
+        for block in a["blocks"].as_array().into_iter().flatten() {
+            match block["type"].as_str() {
+                Some("section" | "header") => {
+                    sections.extend(block["text"]["text"].as_str().map(|s| plain(s, users)));
+                }
+                Some("context") => {
+                    let mut words = Vec::new();
+                    for element in block["elements"].as_array().into_iter().flatten() {
+                        if let Some(url) = element["image_url"].as_str() {
+                            footer_icon = url.to_string();
+                        } else if let Some(s) = element["text"].as_str() {
+                            words.push(plain(s, users));
+                        }
+                    }
+                    footer = words.join(" ");
+                }
+                _ => {}
+            }
+        }
+        let mut sections = sections.into_iter();
+        if let Some(first) = sections.next() {
+            let mut lines = first.lines();
+            title = lines.next().unwrap_or_default().to_string();
+            text = lines.map(str::to_string).chain(sections).collect::<Vec<_>>().join("\n");
+        }
+    }
+    let bar = a["is_app_unfurl"].as_bool() == Some(true)
+        || (!footer.is_empty() && raw("service_name").is_empty());
+    let color = u32::from_str_radix(raw("color").trim_start_matches('#'), 16).ok();
+    if !footer_icon.starts_with("https://") {
+        footer_icon.clear();
+    }
     if title.is_empty() && text.is_empty() && image.is_empty() {
         return None;
     }
     Some(LinkPreview {
+        id: a["id"].as_u64().unwrap_or(0),
         url: url.to_string(),
         title,
         author: line("author_name"),
@@ -91,7 +129,19 @@ fn link_preview(a: &Value, users: &HashMap<String, UserProfile>) -> Option<LinkP
         large,
         video,
         embed,
+        bar,
+        color,
+        footer,
+        footer_icon,
     })
+}
+
+/// The words of a block: labels of links, names of people, no bold marks.
+fn plain(raw: &str, users: &HashMap<String, UserProfile>) -> String {
+    replace_emojis(&decode_text(&unlink(raw), users))
+        .replace('*', "")
+        .trim()
+        .to_string()
 }
 
 /// Keeps only the label of `<url|label>` links: a card's words are not clickable
@@ -175,7 +225,7 @@ pub(super) fn load_images(
         messages
             .iter()
             .flat_map(|m| &m.previews)
-            .flat_map(|p| [&p.image, &p.service_icon])
+            .flat_map(|p| [&p.image, &p.service_icon, &p.footer_icon])
             .filter(|url| !url.is_empty() && requested.insert((*url).clone()))
             .cloned()
             .collect()
@@ -269,6 +319,28 @@ mod tests {
         assert_eq!(cards[0].text, "voir la doc et https://b.test");
         // The refused wide picture does not stretch the thumbnail.
         assert!(!cards[0].large);
+    }
+
+    #[test]
+    fn an_app_describes_its_link_in_blocks_or_fields() {
+        let blocks = read(json!({
+            "app_unfurl_url": "https://n.test/p", "is_app_unfurl": true, "color": "E8E7E3",
+            "blocks": [
+                {"type": "section", "text": {"text": "📱 *<https://n.test/p|SMS de rappel>*\nProjets liés"}},
+                {"type": "context", "elements": [
+                    {"type": "image", "image_url": "https://n.test/n.png"},
+                    {"type": "mrkdwn", "text": "Created by Ana | 22 sept."}]},
+            ],
+        }));
+        let card = &blocks[0];
+        assert_eq!(card.title, "📱 SMS de rappel");
+        assert_eq!(card.text, "Projets liés");
+        assert_eq!(card.footer, "Created by Ana | 22 sept.");
+        assert_eq!(card.footer_icon, "https://n.test/n.png");
+        assert!(card.bar);
+        assert_eq!(card.color, Some(0xE8E7E3));
+        let fields = read(json!({"from_url": "https://n.test", "title": "T", "footer": "F"}));
+        assert!(fields[0].bar);
     }
 
     #[test]

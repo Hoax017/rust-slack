@@ -118,7 +118,8 @@ fn flatten(
                 // A bare address reads without its scheme.
                 let copy = if label == url {
                     let short = url.split_once("://").map_or(url.as_str(), |(_, r)| r);
-                    line.text.push_str(&format!("🔗 {}", short.trim_end_matches('/')));
+                    line.text.push_str(selectable::LINK_ROOM);
+                    line.text.push_str(short.trim_end_matches('/'));
                     url.clone()
                 } else {
                     line.text.push_str(label);
@@ -184,22 +185,30 @@ fn pictured_line(spans: Vec<MdSpan>, t: SlackTheme) -> AnyElement {
                     ),
                     MdSpan::Link { label, url } => {
                         let id = gpui::SharedString::from(format!("link-{}-{url}", children.len()));
+                        // A bare address reads without its scheme, after a chain.
+                        let bare = label == url;
+                        let shown = if bare {
+                            let short = url.split_once("://").map_or(url.as_str(), |(_, r)| r);
+                            short.trim_end_matches('/').to_string()
+                        } else {
+                            label
+                        };
                         children.push(
                             div()
                                 .id(id)
+                                .flex()
+                                .items_center()
+                                .gap_1()
                                 .px_1()
                                 .rounded(px(3.0))
                                 .bg(gpui::rgba(0x1D9BD126))
                                 .text_color(t.link_blue)
                                 .cursor_pointer()
                                 .hover(|s| s.underline())
-                                // A bare address reads without its scheme.
-                                .child(if label == url {
-                                    let short = url.split_once("://").map_or(url.as_str(), |(_, r)| r);
-                                    format!("🔗 {}", short.trim_end_matches('/'))
-                                } else {
-                                    label
+                                .when(bare, |d| {
+                                    d.child(crate::components::mono_icon("icons/link.svg", 14.0, t.link_blue))
                                 })
+                                .child(shown)
                                 .on_click(move |_, _, cx| {
                                     cx.stop_propagation();
                                     cx.open_url(&url)
