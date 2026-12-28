@@ -31,7 +31,7 @@ pub(crate) enum RowMenu {
 pub struct Outbox {
     pub open: bool,
     tab: OutboxTab,
-    drafts: Vec<OutboxDraft>,
+    pub(crate) drafts: Vec<OutboxDraft>,
     loaded: bool,
     load_failed: bool,
     sent: Vec<SentMessage>,
@@ -53,7 +53,7 @@ impl Outbox {
         let input = cx.new(|cx| SlackTextInput::new("Message", true, cx));
         cx.subscribe(&input, |this: &mut SlackApp, _, ev: &TextInputEvent, cx| {
             match ev {
-                TextInputEvent::Submitted(text) => this.save_scheduled_edit(text.clone()),
+                TextInputEvent::Submitted(text) => this.save_scheduled_edit(text.clone(), cx),
                 TextInputEvent::Escape => this.outbox.editing = None,
                 TextInputEvent::Changed(_) => {}
             }
@@ -235,6 +235,7 @@ impl SlackApp {
     }
 
     fn outbox_act(&mut self, id: &str, action: OutboxAction, cx: &mut Context<Self>) {
+        self.draft_changed(id, "", cx);
         self.outbox.menu = None;
         if self.outbox.busy.insert(id.to_string()) {
             self.act(Action::Outbox(action));
@@ -242,12 +243,13 @@ impl SlackApp {
         cx.notify();
     }
 
-    fn save_scheduled_edit(&mut self, text: String) {
+    fn save_scheduled_edit(&mut self, text: String, cx: &mut Context<Self>) {
         let text = text.trim().to_string();
         if !text.is_empty()
             && let Some(id) = self.outbox.editing.clone()
             && self.outbox.busy.insert(id.clone())
         {
+            self.draft_changed(&id, text.trim(), cx);
             self.act(Action::Outbox(OutboxAction::Edit { id, text }));
         }
     }

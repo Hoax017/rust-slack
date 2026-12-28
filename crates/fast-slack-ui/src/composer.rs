@@ -1,8 +1,111 @@
 use crate::app::SlackApp;
+use fast_slack_core::BackendCommand;
+use std::time::Duration;
 use crate::components::{icon_btn, mono_icon, v_divider};
 use gpui::{Context, Focusable, FontWeight, Window, div, prelude::*, px, rgb, rgba};
 
 impl SlackApp {
+    /// Keeps what the composer holds as its conversation's draft, and tells
+    /// Slack once typing pauses.
+    pub fn note_draft(&mut self, cx: &mut Context<Self>) {
+        // The composer then holds a message already sent.
+        if self.editing.is_some() || self.composer_channel.is_empty() {
+            return;
+        }
+        let text = self.composer_input.read(cx).value().to_string();
+        let channel_id = self.composer_channel.clone();
+        if self.unsent.get(&channel_id).map_or("", String::as_str) == text {
+            return;
+        }
+        self.unsent.insert(channel_id.clone(), text.clone());
+        // Sent or erased: quitting right after must not bring it back.
+        if text.is_empty() {
+            return self.save_draft(&channel_id);
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(1500)).await;
+            this.update(cx, |this, _| {
+                if this.unsent.get(&channel_id) == Some(&text) {
+                    this.save_draft(&channel_id);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn save_draft(&mut self, channel_id: &str) {
+        let Some(text) = self.unsent.get(channel_id) else {
+            return;
+        };
+        if self.saved_drafts.get(channel_id).map_or("", String::as_str) != text {
+            let (channel_id, text) = (channel_id.to_string(), text.clone());
+            self.saved_drafts.insert(channel_id.clone(), text.clone());
+            self.backend.send(BackendCommand::SaveDraft { channel_id, text });
+        }
+    }
+
+    /// Gives the composer the text of the conversation now open.
+    pub fn open_draft(&mut self, cx: &mut Context<Self>) {
+        if self.composer_channel == self.active_channel_id {
+            return;
+        }
+        let left = std::mem::replace(&mut self.composer_channel, self.active_channel_id.clone());
+        self.save_draft(&left);
+        // Going back or forward must not carry an edit to another conversation.
+        self.editing = None;
+        self.restore_draft(cx);
+    }
+
+    pub fn restore_draft(&mut self, cx: &mut Context<Self>) {
+        let channel_id = &self.composer_channel;
+        let text = self.unsent.get(channel_id).cloned();
+        self.composer_input
+            .update(cx, |input, cx| input.set_value(text.as_deref().unwrap_or(""), cx));
+        if text.is_none() {
+            self.fill_from_draft(cx);
+        }
+        self.ask_draft_previews(cx);
+    }
+
+    /// Takes up a draft left in Slack, before this launch or elsewhere.
+    pub fn fill_from_draft(&mut self, cx: &mut Context<Self>) {
+        let channel_id = self.composer_channel.clone();
+        if self.editing.is_some()
+            || self.unsent.contains_key(&channel_id)
+            || !self.composer_input.read(cx).value().is_empty()
+        {
+            return;
+        }
+        let draft = self.outbox.drafts.iter().find(|d| {
+            d.channel_id.as_ref() == Some(&channel_id) && d.thread_ts.is_none() && d.scheduled.is_none()
+        });
+        let Some(text) = draft.and_then(|d| d.editable.clone()) else {
+            return;
+        };
+        self.unsent.insert(channel_id.clone(), text.clone());
+        self.saved_drafts.insert(channel_id, text.clone());
+        self.composer_input.update(cx, |input, cx| input.set_value(&text, cx));
+        self.ask_draft_previews(cx);
+    }
+
+    /// A draft changed from the list: the list is right, not the composer.
+    /// `text` is what it holds now, empty once sent or deleted.
+    pub fn draft_changed(&mut self, id: &str, text: &str, cx: &mut Context<Self>) {
+        let plain = |d: &&fast_slack_core::OutboxDraft| {
+            d.id == id && d.thread_ts.is_none() && d.scheduled.is_none()
+        };
+        let Some(channel_id) = self.outbox.drafts.iter().find(plain).and_then(|d| d.channel_id.clone())
+        else {
+            return;
+        };
+        self.unsent.insert(channel_id.clone(), text.to_string());
+        self.saved_drafts.insert(channel_id.clone(), text.to_string());
+        if channel_id == self.composer_channel && self.editing.is_none() {
+            self.composer_input.update(cx, |input, cx| input.set_value(text, cx));
+        }
+    }
+
     /// Slack-exact Message Composer Card (formatting toolbar, input, monochrome icon bar,
     /// split green Send button, and typing hint).
     pub fn render_composer(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

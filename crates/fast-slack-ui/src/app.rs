@@ -142,6 +142,12 @@ pub struct SlackApp {
     pub switcher_input: Entity<SlackTextInput>,
     /// Row of the search box that Enter opens.
     pub switcher_selected: usize,
+    /// The conversation whose text the composer holds.
+    pub composer_channel: String,
+    /// What is unsent in each conversation written in since launch.
+    pub unsent: HashMap<String, String>,
+    /// What Slack was last told of it.
+    pub saved_drafts: HashMap<String, String>,
     /// Previews of the links being written; `None` while asked or when there is
     /// none.
     pub draft_previews: HashMap<String, Option<fast_slack_core::LinkPreview>>,
@@ -282,6 +288,9 @@ impl SlackApp {
             cx.notify();
         })
         .detach();
+
+        // Every change to the composer, clearing included, is a draft's.
+        cx.observe(&composer_input, |this: &mut Self, _, cx| this.note_draft(cx)).detach();
 
         // Subscribe to composer events
         cx.subscribe(&composer_input, |this: &mut Self, _, ev: &TextInputEvent, cx| {
@@ -607,6 +616,9 @@ impl SlackApp {
             switcher_input,
             switcher_selected: 0,
             draft_previews: Default::default(),
+            composer_channel: String::new(),
+            unsent: Default::default(),
+            saved_drafts: Default::default(),
             refused_previews: Default::default(),
             switcher_asked: Default::default(),
             switcher_scroll: Default::default(),
@@ -956,6 +968,10 @@ impl SlackApp {
             BackendUpdate::Outbox(update) => {
                 let listed = matches!(update, fast_slack_core::OutboxUpdate::Drafts(_));
                 self.outbox.apply(update);
+                // Just launched: the list may arrive after the conversation.
+                if listed {
+                    self.fill_from_draft(cx);
+                }
                 // The band says it better than the note.
                 if listed
                     && self.schedule_note.as_ref().is_some_and(|n| n.starts_with("Message programmé"))
@@ -1283,6 +1299,9 @@ impl SlackApp {
         }
         self.current_user_id = user_id.clone();
         self.connection_id = None;
+        self.unsent.clear();
+        self.saved_drafts.clear();
+        self.composer_channel.clear();
         self.channels.clear();
         self.calls = Default::default();
         self.typing_users.clear();
@@ -1291,7 +1310,8 @@ impl SlackApp {
         cx.notify();
     }
 
-    fn sync_composer_placeholder(&self, cx: &mut Context<Self>) {
+    fn sync_composer_placeholder(&mut self, cx: &mut Context<Self>) {
+        self.open_draft(cx);
         let placeholder = match self.active_channel() {
             Some(ch) => match ch.kind {
                 ChannelKind::Public => format!("Message #{}", ch.name),
@@ -1347,6 +1367,7 @@ impl SlackApp {
                     message_id,
                     text,
                 });
+                self.restore_draft(cx);
                 cx.notify();
             }
             None if !self.pending_here().is_empty() => self.send_files(text, cx),

@@ -941,6 +941,11 @@ async fn run(
     let (huddle_tx, huddle_rx) = mpsc::unbounded_channel();
     tokio::spawn(huddle::run(api.clone(), huddle_rx, tx.clone(), huddle::window));
 
+    // One at a time, or two saves in a row would create two drafts.
+    let (draft_tx, draft_rx) = tokio::sync::mpsc::unbounded_channel();
+    if api.cfg.token.starts_with("xoxc") {
+        tokio::spawn(outbox::keep(api.clone(), session.clone(), tx.clone(), draft_rx));
+    }
     let (move_tx, move_rx) = tokio::sync::mpsc::unbounded_channel();
     tokio::spawn(actions::moves(api.clone(), tx.clone(), move_rx));
 
@@ -979,6 +984,10 @@ async fn run(
                     view.2.clone().filter(|_| view.0.as_ref() == Some(&channel_id))
                 };
                 view_tx.send_replace((Some(channel_id), Some(parent_message_id), anchor));
+            }
+            BackendCommand::SaveDraft { channel_id, text } => {
+                // Nobody listens without a browser session: kept by the app only.
+                let _ = draft_tx.send((channel_id, text));
             }
             BackendCommand::NoPreview { channel_id, urls, all } => {
                 unwanted.insert(channel_id, (urls, all));

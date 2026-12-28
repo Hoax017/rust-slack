@@ -266,6 +266,11 @@ pub enum BackendCommand {
     },
     /// The rows of the direct message list on screen that miss something:
     /// (conversation, time of its last message), and the people across them.
+    /// What is left unsent in a conversation; empty once there is nothing.
+    SaveDraft {
+        channel_id: String,
+        text: String,
+    },
     /// How Slack would preview a link being written.
     UnfurlLink {
         channel_id: String,
@@ -793,6 +798,7 @@ async fn run_backend_loop(
                     | BackendCommand::DmVisible { .. }
                     | BackendCommand::LoadPresence { .. }
                     | BackendCommand::UnfurlLink { .. }
+                    | BackendCommand::SaveDraft { .. }
                     | BackendCommand::NoPreview { .. }
                     | BackendCommand::SelectChannelAt { .. } => {}
                     // There is no huddle history to read here.

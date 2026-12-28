@@ -228,6 +228,18 @@ fn client_last_updated_ts(d: &Value) -> Result<String> {
     })
 }
 
+/// Where a draft goes. Slack lists a direct message with both the people and
+/// the conversation, then refuses to be told both.
+fn destinations(d: &Value) -> String {
+    let mut all = d["destinations"].as_array().cloned().unwrap_or_default();
+    for one in all.iter_mut().filter_map(Value::as_object_mut) {
+        if one.get("channel_id").is_some_and(|c| c.is_string()) {
+            one.remove("user_ids");
+        }
+    }
+    Value::Array(all).to_string()
+}
+
 /// `drafts.update` form: the whole draft, with new blocks or a new time.
 fn update_fields(d: &Value, blocks: Value, post_at: i64) -> Result<Vec<(&'static str, String)>> {
     let array = |k: &str| match &d[k] {
@@ -238,12 +250,71 @@ fn update_fields(d: &Value, blocks: Value, post_at: i64) -> Result<Vec<(&'static
         ("draft_id", d["id"].as_str().unwrap_or("").to_string()),
         ("client_msg_id", d["client_msg_id"].as_str().unwrap_or("").to_string()),
         ("blocks", blocks.to_string()),
-        ("destinations", array("destinations")),
+        ("destinations", destinations(d)),
         ("file_ids", array("file_ids")),
         ("is_from_composer", d["is_from_composer"].as_bool().unwrap_or(true).to_string()),
         ("date_scheduled", post_at.to_string()),
         ("client_last_updated_ts", client_last_updated_ts(d)?),
     ])
+}
+
+/// Saves what is left unsent, as the web client does, one conversation after
+/// the other.
+pub(super) async fn keep(
+    api: Arc<Api>,
+    session: Arc<Session>,
+    tx: Tx,
+    mut unsent: tokio::sync::mpsc::UnboundedReceiver<(String, String)>,
+) {
+    while let Some((channel_id, text)) = unsent.recv().await {
+        if let Err(e) = save(&api, &session, &channel_id, text.trim()).await {
+            let _ = tx
+                .send(BackendUpdate::Error(format!("Brouillon non enregistré : {e:#}")))
+                .await;
+            continue;
+        }
+        refresh(&api, &session, &tx).await;
+    }
+}
+
+/// The one draft Slack keeps under a conversation's composer.
+fn is_composer_draft(d: &Value, channel_id: &str) -> bool {
+    let destination = &d["destinations"][0];
+    destination["channel_id"].as_str() == Some(channel_id)
+        && destination["thread_ts"].as_str().is_none()
+        && d["date_scheduled"].as_i64().unwrap_or(0) == 0
+}
+
+async fn save(api: &Api, session: &Session, channel_id: &str, text: &str) -> Result<()> {
+    let found = list(api).await?.into_iter().find(|d| is_composer_draft(d, channel_id));
+    // Formatting or files this composer never showed: leave them alone.
+    if found.as_ref().is_some_and(|d| {
+        editable_text(&d["blocks"], session).is_none()
+            || d["file_ids"].as_array().is_some_and(|f| !f.is_empty())
+    }) {
+        return Ok(());
+    }
+    if text.is_empty() {
+        return match found {
+            Some(d) => delete(api, d).await,
+            None => Ok(()),
+        };
+    }
+    let linked = rich_links(&link_mentions(&escape(text), &session.users));
+    let mut body = scheduled_draft(channel_id, &linked, 0);
+    match found {
+        Some(d) => {
+            let fields = update_fields(&d, body["blocks"].take(), 0)?;
+            api.post_form("drafts.update", &fields).await?;
+        }
+        None => {
+            if let Some(body) = body.as_object_mut() {
+                body.remove("date_scheduled");
+            }
+            api.post("drafts.create", body).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Deletes a draft, retrying once on its latest version.

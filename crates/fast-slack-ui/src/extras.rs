@@ -288,7 +288,7 @@ impl SlackApp {
 
     pub fn cancel_editing(&mut self, cx: &mut Context<Self>) {
         if self.editing.take().is_some() {
-            self.composer_input.update(cx, |input, cx| input.clear(cx));
+            self.restore_draft(cx);
             cx.notify();
         }
     }

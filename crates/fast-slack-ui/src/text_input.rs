@@ -176,6 +176,14 @@ impl SlackTextInput {
         cx.notify();
     }
 
+    /// Puts back a text written earlier: not typing, so nobody is told.
+    pub fn set_value(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.anchor = None;
+        self.value = value.to_string();
+        self.cursor_byte = self.value.len();
+        cx.notify();
+    }
+
     pub fn insert_str(&mut self, s: &str, cx: &mut Context<Self>) {
         self.delete_selection(cx);
         let idx = self.cursor_byte.min(self.value.len());
