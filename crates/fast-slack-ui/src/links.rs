@@ -11,6 +11,7 @@ const PICTURE_MAX_H: f32 = 360.0;
 /// A card with a picture on its side.
 const WIDE_W: f32 = 700.0;
 const SIDE: f32 = 108.0;
+const CUT: f32 = 12.0;
 
 fn picture_height(width: u32, height: u32) -> f32 {
     if width == 0 || height == 0 {
@@ -239,7 +240,23 @@ impl SlackApp {
                         .flex()
                         .flex_col()
                         .justify_center()
-                        .children(thumb),
+                        .relative()
+                        .children(thumb)
+                        // Nothing clips to a curve here: paint the page's colour
+                        // back over the picture's corners. The card's border is
+                        // drawn after, on top.
+                        .child(
+                            div()
+                                .absolute()
+                                .top(px(-CUT))
+                                .bottom(px(-CUT))
+                                .right(px(-CUT))
+                                // Out of sight: the left corners stay square.
+                                .left(px(-3.0 * CUT))
+                                .border(px(CUT))
+                                .border_color(t.canvas_bg)
+                                .rounded(px(CUT + 11.0)),
+                        ),
                 );
         }
         div()
