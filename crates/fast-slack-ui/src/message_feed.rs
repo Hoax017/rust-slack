@@ -811,7 +811,7 @@ impl SlackApp {
                                 .flex_col()
                                 .gap_1p5()
                                 .when(!clean_text.is_empty(), |d| {
-                                    d.child(render_markdown_body(&clean_text, t))
+                                    d.child(render_markdown_body(&format!("feed:{}", msg.id), &clean_text, t, cx))
                                 })
                                 .child(
                                     div()
@@ -857,7 +857,7 @@ impl SlackApp {
                                 .flex_col()
                                 .gap_1p5()
                                 .when(!text.is_empty(), |d| {
-                                    d.child(render_markdown_body(&text.join("\n"), t))
+                                    d.child(render_markdown_body(&format!("feed:{}", msg.id), &text.join("\n"), t, cx))
                                 })
                                 .children(
                                     clips
@@ -871,7 +871,7 @@ impl SlackApp {
                                 .when(sending, |d| d.child(crate::files::sending_label()))
                                 .into_any_element()
                         } else {
-                            render_markdown_body(&msg.text, t).into_any_element()
+                            render_markdown_body(&format!("feed:{}", msg.id), &msg.text, t, cx).into_any_element()
                         }
                     })
                     .when(msg.edited, |d| {

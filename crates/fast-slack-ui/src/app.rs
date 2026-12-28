@@ -240,6 +240,7 @@ impl SlackApp {
             fast_slack_core::own::OwnAction::Load,
         )));
         let focus_handle = cx.focus_handle();
+        cx.default_global::<crate::selectable::Selection>().home = Some(focus_handle.clone());
 
         let composer_input =
             cx.new(|cx| SlackTextInput::new("Message #general", true, cx));
@@ -1541,6 +1542,14 @@ impl SlackApp {
         let mods = &event.keystroke.modifiers;
         let key = event.keystroke.key.as_str();
         if self.files_key(key, mods.platform, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        if mods.platform
+            && key == "c"
+            && let Some(text) = crate::selectable::selected_text(cx)
+        {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
             cx.stop_propagation();
             return;
         }

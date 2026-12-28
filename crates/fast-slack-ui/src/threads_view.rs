@@ -863,7 +863,7 @@ impl SlackApp {
                             .child(when_iso(&msg.timestamp_iso)),
                     ),
             )
-            .when(!text.is_empty(), |d| d.child(render_markdown_body(&text, t)))
+            .when(!text.is_empty(), |d| d.child(render_markdown_body(&format!("thread:{}", msg.id), &text, t, cx)))
             .children(
                 clips
                     .into_iter()

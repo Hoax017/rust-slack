@@ -709,7 +709,7 @@ impl SlackApp {
                         div()
                             .max_h(px(44.0))
                             .overflow_hidden()
-                            .child(render_markdown_body(&text, t)),
+                            .child(render_markdown_body(&format!("saved:{text}"), &text, t, cx)),
                     )
                     .child(
                         div()

@@ -435,6 +435,7 @@ impl Render for SlackTextInput {
                 gpui::MouseButton::Left,
                 cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
                     window.focus(&focus);
+                    crate::selectable::clear(cx);
                     this.mouse_down(event.position, event.click_count, event.modifiers.shift, cx);
                     cx.notify();
                 }),
@@ -636,7 +637,7 @@ fn boundary(s: &str, index: usize) -> usize {
 }
 
 /// The word around `index`; empty when there is none.
-fn word_at(s: &str, index: usize) -> std::ops::Range<usize> {
+pub(crate) fn word_at(s: &str, index: usize) -> std::ops::Range<usize> {
     let part = |c: char| c.is_alphanumeric() || c == '_';
     let start = s[..index]
         .char_indices()

@@ -33,6 +33,7 @@ mod quick_switcher;
 mod profile_menu;
 mod rail;
 mod schedule_modal;
+mod selectable;
 mod search_pane;
 mod rail_icons;
 mod right_pane;

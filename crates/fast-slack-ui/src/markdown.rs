@@ -1,6 +1,8 @@
 use crate::theme::SlackTheme;
-use gpui::{AnyElement, FontWeight, div, img, prelude::*, px};
+use crate::selectable;
+use gpui::{AnyElement, App, FontWeight, HighlightStyle, SharedString, div, img, prelude::*, px};
 use std::path::PathBuf;
+use std::rc::Rc;
 
 /// Splits a text around the custom emojis whose image has been downloaded.
 pub(crate) fn split_custom_emojis(text: &str) -> Vec<Result<PathBuf, String>> {
@@ -47,29 +49,99 @@ pub enum MdSpan {
 /// Lightweight zero-bloat inline Slack Markdown renderer:
 /// `**bold**`, `` `inline code` `` (coral bordered pill), `@mention`/`#channel` blue pills,
 /// and multiline lines.
-pub fn render_markdown_body(text: &str, t: SlackTheme) -> impl IntoElement {
-    div()
-        .w_full()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap_0p5()
-        .children(text.lines().map(|line| {
-            let spans = parse_inline_spans(line);
-            if spans.len() == 1
-                && let MdSpan::Text(plain) = &spans[0]
-                && split_custom_emojis(plain).iter().all(Result::is_err)
-            {
-                return div()
-                    .w_full()
-                    .min_w_0()
-                    .text_size(px(15.0))
-                    .line_height(px(22.0))
-                    .text_color(t.text_primary)
-                    .child(plain.clone())
-                    .into_any_element();
+pub fn render_markdown_body(key: &str, text: &str, t: SlackTheme, cx: &App) -> impl IntoElement {
+    let lines: Vec<Vec<MdSpan>> = text.lines().map(parse_inline_spans).collect();
+    // Each line as one string, and its marks: what can be selected and copied.
+    let (plain, styles): (Vec<_>, Vec<_>) = lines.iter().map(|spans| flatten(spans, t)).unzip();
+    let plain = Rc::new(plain);
+    let key = SharedString::from(key.to_string());
+    let body = lines
+        .into_iter()
+        .zip(styles)
+        .enumerate()
+        .map(|(n, (spans, styles))| {
+            let pictured = spans.iter().any(|span| {
+                matches!(span, MdSpan::Text(s) if split_custom_emojis(s).iter().any(Result::is_ok))
+            });
+            if pictured {
+                return pictured_line(spans, t);
             }
+            div()
+                .w_full()
+                .min_w_0()
+                .text_size(px(15.0))
+                .line_height(px(22.0))
+                .text_color(t.text_primary)
+                .child(selectable::line(
+                    key.clone(),
+                    n,
+                    plain.clone(),
+                    styles,
+                    gpui::rgba(0x1D9BD155).into(),
+                    cx,
+                ))
+                .into_any_element()
+        })
+        .collect::<Vec<_>>();
+    div().w_full().min_w_0().flex().flex_col().gap_0p5().children(body)
+}
 
+fn flatten(
+    spans: &[MdSpan],
+    t: SlackTheme,
+) -> (selectable::Line, Vec<(std::ops::Range<usize>, HighlightStyle)>) {
+    let mut line = selectable::Line::default();
+    let mut styles = Vec::new();
+    for span in spans {
+        let start = line.text.len();
+        let mut style = HighlightStyle::default();
+        match span {
+            MdSpan::Text(s) => {
+                line.text.push_str(s);
+                continue;
+            }
+            MdSpan::Bold(s) => {
+                line.text.push_str(s);
+                style.font_weight = Some(FontWeight::BOLD);
+            }
+            MdSpan::Code(s) => {
+                line.text.push_str(s);
+                style.color = Some(t.code_fg);
+                style.background_color = Some(t.code_bg);
+            }
+            MdSpan::Mention(s) => {
+                line.text.push_str(s);
+                style.color = Some(t.link_blue);
+                style.background_color = Some(t.mention_pill_bg);
+            }
+            MdSpan::Link { label, url } => {
+                // A bare address reads without its scheme.
+                let copy = if label == url {
+                    let short = url.split_once("://").map_or(url.as_str(), |(_, r)| r);
+                    line.text.push_str(&format!("🔗 {}", short.trim_end_matches('/')));
+                    url.clone()
+                } else {
+                    line.text.push_str(label);
+                    label.clone()
+                };
+                line.links.push(selectable::Link {
+                    range: start..line.text.len(),
+                    url: url.clone(),
+                    copy,
+                });
+                style.color = Some(t.link_blue);
+                style.background_color = Some(gpui::rgba(0x1D9BD126).into());
+            }
+        }
+        if start < line.text.len() {
+            styles.push((start..line.text.len(), style));
+        }
+    }
+    (line, styles)
+}
+
+/// A line holding custom emojis: images, so laid piece by piece.
+fn pictured_line(spans: Vec<MdSpan>, t: SlackTheme) -> AnyElement {
             let mut children: Vec<AnyElement> = Vec::with_capacity(spans.len());
             for span in spans {
                 match span {
@@ -159,7 +231,6 @@ pub fn render_markdown_body(text: &str, t: SlackTheme) -> impl IntoElement {
                 .text_color(t.text_primary)
                 .children(children)
                 .into_any_element()
-        }))
 }
 
 /// Parse a single line of Slack message text into inline Markdown spans.
