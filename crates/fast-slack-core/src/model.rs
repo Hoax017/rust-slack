@@ -228,6 +228,10 @@ pub struct LinkPreview {
     pub color: Option<u32>,
     pub footer: String,
     pub footer_icon: String,
+    /// The title leads somewhere of its own: shown as a link.
+    pub linked: bool,
+    /// Named values under the text (name, value), two to a row.
+    pub fields: Vec<(String, String)>,
 }
 
 impl SlackMessage {

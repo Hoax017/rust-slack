@@ -109,7 +109,23 @@ fn link_preview(a: &Value, users: &HashMap<String, UserProfile>) -> Option<LinkP
     if !footer_icon.starts_with("https://") {
         footer_icon.clear();
     }
-    if title.is_empty() && text.is_empty() && image.is_empty() {
+    let fields: Vec<(String, String)> = a["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| {
+            let part = |key: &str| {
+                let shown = plain(f[key].as_str().unwrap_or(""), users);
+                // A bare address comes between angle brackets.
+                shown.trim_matches(['<', '>']).to_string()
+            };
+            let (name, value) = (part("title"), part("value"));
+            (!name.is_empty() || !value.is_empty()).then_some((name, value))
+        })
+        .collect();
+    let linked = Some(raw("title_link")).filter(web).is_some()
+        || a["blocks"].as_array().is_some_and(|b| !b.is_empty());
+    if title.is_empty() && text.is_empty() && image.is_empty() && fields.is_empty() {
         return None;
     }
     Some(LinkPreview {
@@ -133,6 +149,8 @@ fn link_preview(a: &Value, users: &HashMap<String, UserProfile>) -> Option<LinkP
         color,
         footer,
         footer_icon,
+        linked,
+        fields,
     })
 }
 
@@ -341,6 +359,18 @@ mod tests {
         assert_eq!(card.color, Some(0xE8E7E3));
         let fields = read(json!({"from_url": "https://n.test", "title": "T", "footer": "F"}));
         assert!(fields[0].bar);
+    }
+
+    #[test]
+    fn an_app_may_add_named_values() {
+        let cards = read(json!({
+            "app_unfurl_url": "https://g.test/r", "is_app_unfurl": true, "title": "a/b",
+            "fields": [{"title": "Website", "value": "<https://a.test>", "short": true},
+                       {"title": "Stars", "value": "12", "short": true}],
+        }));
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(cards[0].fields, [pair("Website", "https://a.test"), pair("Stars", "12")]);
+        assert!(cards[0].bar && !cards[0].linked);
     }
 
     #[test]

@@ -196,8 +196,9 @@ impl SlackApp {
             words = words.child(
                 div()
                     .w_full()
-                    .line_clamp(4)
-                    .text_size(px(14.0))
+                    // Beside a picture the card does not grow.
+                    .line_clamp(if !p.large && !p.image.is_empty() { 2 } else { 4 })
+                    .text_size(px(if !p.large && !p.image.is_empty() { 13.0 } else { 14.0 }))
                     .text_color(t.text_primary)
                     .child(p.text.clone()),
             );
@@ -220,13 +221,13 @@ impl SlackApp {
                 .mt_1()
                 .w(px(WIDE_W))
                 .max_w_full()
-                .min_h(px(SIDE))
+                .h(px(SIDE))
                 .flex()
                 .rounded(px(12.0))
                 .bg(t.surface_bg)
                 .border_1()
                 .border_color(t.border)
-                .child(words.p_3().justify_center())
+                .child(words.p_3().justify_center().line_height(px(18.0)).overflow_hidden())
                 .child(
                     div()
                         .flex_none()
@@ -275,7 +276,7 @@ impl SlackApp {
                 d.child(
                     div()
                         .font_weight(FontWeight::BOLD)
-                        .text_color(t.link_blue)
+                        .text_color(if p.linked { t.link_blue } else { t.text_primary })
                         .child(p.title.clone()),
                 )
             })
@@ -284,6 +285,31 @@ impl SlackApp {
             })
             .when(!p.text.is_empty(), |d| {
                 d.child(div().w_full().line_clamp(4).text_color(t.text_primary).child(p.text.clone()))
+            })
+            .when(!p.fields.is_empty(), |d| {
+                d.child(div().flex().flex_wrap().gap_y_1().children(p.fields.iter().enumerate().map(
+                    |(i, (name, value))| {
+                        let shown = div().w_full().truncate().child(value.clone());
+                        let shown = if value.starts_with("https://") {
+                            let url = value.clone();
+                            shown
+                                .text_color(t.link_blue)
+                                .id(SharedString::from(format!("field-{key}-{i}")))
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.stop_propagation();
+                                    cx.open_url(&url)
+                                }))
+                                .into_any_element()
+                        } else {
+                            shown.into_any_element()
+                        };
+                        div()
+                            .w(px(WIDE_W / 2.0 - 12.0))
+                            .min_w_0()
+                            .child(div().font_weight(FontWeight::BOLD).child(name.clone()))
+                            .child(shown)
+                    },
+                )))
             })
             .when(!p.footer.is_empty(), |d| {
                 d.child(
