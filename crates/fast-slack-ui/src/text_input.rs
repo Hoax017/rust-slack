@@ -1,6 +1,7 @@
 use gpui::{
-    ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, Hsla, KeyDownEvent, SharedString,
-    Window, div, prelude::*, px, rgb,
+    ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, HighlightStyle, Hsla,
+    KeyDownEvent, Pixels, Point, SharedString, StyledText, TextLayout, Window, canvas, div, fill,
+    point, prelude::*, px, rgb, size,
 };
 
 /// Event emitted by `SlackTextInput` when the user edits text or presses Enter.
@@ -26,6 +27,8 @@ pub struct SlackTextInput {
     text_color: Hsla,
     placeholder_color: Hsla,
     caret_color: Hsla,
+    /// Where the text was last drawn, to find what the mouse points at.
+    drawn: Option<(TextLayout, Shown)>,
 }
 
 impl SlackTextInput {
@@ -45,6 +48,7 @@ impl SlackTextInput {
             text_color: rgb(0xD1D2D3).into(),
             placeholder_color: rgb(0x9A9B9E).into(),
             caret_color: rgb(0x1D9BD1).into(),
+            drawn: None,
         }
     }
 
@@ -68,6 +72,63 @@ impl SlackTextInput {
         let anchor = self.anchor?.min(self.value.len());
         let cursor = self.cursor_byte.min(self.value.len());
         (anchor != cursor).then(|| anchor.min(cursor)..anchor.max(cursor))
+    }
+
+    /// The byte of the text under `at`, or the closest one.
+    fn index_at(&self, at: Point<Pixels>) -> Option<usize> {
+        let (layout, shown) = self.drawn.as_ref()?;
+        let index = layout.index_for_position(at).unwrap_or_else(|closest| closest);
+        Some(boundary(&self.value, shown.source(index)))
+    }
+
+    /// The same column one drawn line above or below, when there is one.
+    fn line_move(&self, down: bool) -> Option<usize> {
+        let (layout, shown) = self.drawn.as_ref()?;
+        let here = layout.position_for_index(shown.shown(self.cursor_byte))?;
+        let line = layout.line_height();
+        let y = if down { here.y + line * 1.5 } else { here.y - line * 0.5 };
+        let bounds = layout.bounds();
+        if y < bounds.top() || y > bounds.bottom() {
+            return None;
+        }
+        self.index_at(point(here.x, y))
+    }
+
+    fn mouse_down(&mut self, at: Point<Pixels>, clicks: usize, shift: bool, cx: &mut Context<Self>) {
+        let Some(index) = self.index_at(at) else {
+            return;
+        };
+        match clicks {
+            0 | 1 => {
+                if shift {
+                    self.anchor.get_or_insert(self.cursor_byte);
+                } else {
+                    self.anchor = Some(index);
+                }
+                self.cursor_byte = index;
+            }
+            // A double click takes the word, a triple one everything.
+            2 => {
+                let word = word_at(&self.value, index);
+                self.anchor = Some(word.start);
+                self.cursor_byte = word.end;
+            }
+            _ => {
+                self.anchor = Some(0);
+                self.cursor_byte = self.value.len();
+            }
+        }
+        cx.notify();
+    }
+
+    fn drag_to(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.anchor.is_some()
+            && let Some(index) = self.index_at(at)
+            && index != self.cursor_byte
+        {
+            self.cursor_byte = index;
+            cx.notify();
+        }
     }
 
     /// Removes the selected text; false when nothing was selected.
@@ -249,6 +310,13 @@ impl SlackTextInput {
                 self.move_cursor(to, mods.shift, cx);
                 cx.stop_propagation();
             }
+            "up" | "down" => {
+                // On the first or last line, the arrow is for someone else.
+                if let Some(to) = self.line_move(key == "down") {
+                    self.move_cursor(to, mods.shift, cx);
+                    cx.stop_propagation();
+                }
+            }
             "home" => {
                 self.move_cursor(0, mods.shift, cx);
                 cx.stop_propagation();
@@ -287,35 +355,43 @@ impl Render for SlackTextInput {
         let is_focused = self.focus_handle.is_focused(window);
         let focus = self.focus_handle.clone();
         let cursor = self.cursor_byte.min(self.value.len());
-        let selection = self.selection().map(|r| (r.start, r.end));
-        // Only where messages are written is the markup shown as it will read.
-        let marks = self.multiline;
-        let lines: Vec<gpui::Div> = if self.value.is_empty() {
-            Vec::new()
-        } else {
-            let mut at = 0;
-            self.value
-                .split('\n')
-                .map(|line| {
-                    let row = line_row(
-                        line,
-                        at,
-                        cursor,
-                        selection,
-                        is_focused,
-                        marks,
-                        self.caret_color,
-                    );
-                    at += line.len() + 1;
-                    row
-                })
-                .collect()
-        };
+        let selection = self.selection();
         let is_empty = self.value.is_empty();
         let placeholder = self.placeholder.clone();
         let text_col = self.text_color;
         let ph_col = self.placeholder_color;
         let caret_col = self.caret_color;
+
+        self.drawn = None;
+        let body = (!is_empty).then(|| {
+            // Only where messages are written is the markup shown as it will read.
+            let shown = Shown::new(&self.value, self.multiline);
+            let text = StyledText::new(SharedString::from(shown.text.clone()))
+                .with_highlights(shown.highlights(selection.clone()));
+            let layout = text.layout().clone();
+            let caret = (is_focused && selection.is_none()).then(|| shown.shown(cursor));
+            self.drawn = Some((layout.clone(), shown));
+            div()
+                .relative()
+                .w_full()
+                .min_w_0()
+                .child(text)
+                // Drawn after the text, which has its layout by then.
+                .children(caret.map(|index| {
+                    canvas(
+                        |_, _, _| {},
+                        move |_, _, window, _| {
+                            if let Some(at) = layout.position_for_index(index) {
+                                let top = at + point(px(0.0), px(2.0));
+                                let bar = gpui::Bounds::new(top, size(px(1.5), px(18.0)));
+                                window.paint_quad(fill(bar, caret_col));
+                            }
+                        },
+                    )
+                    .absolute()
+                    .size_full()
+                }))
+        });
 
         div()
             .track_focus(&self.focus_handle)
@@ -324,15 +400,17 @@ impl Render for SlackTextInput {
                 gpui::MouseButton::Left,
                 cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
                     window.focus(&focus);
-                    // A double click selects everything, a single one deselects.
-                    this.anchor = (event.click_count > 1).then_some(0);
-                    if this.anchor.is_some() {
-                        this.cursor_byte = this.value.len();
-                    }
+                    this.mouse_down(event.position, event.click_count, event.modifiers.shift, cx);
                     cx.notify();
                 }),
             )
+            .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
+                if event.pressed_button == Some(gpui::MouseButton::Left) {
+                    this.drag_to(event.position, cx);
+                }
+            }))
             .w_full()
+            .min_w_0()
             .min_h(px(22.0))
             .flex()
             .items_center()
@@ -352,9 +430,7 @@ impl Render for SlackTextInput {
                         .child(div().ml(px(2.0)).text_color(ph_col).child(placeholder)),
                 )
             })
-            .when(!is_empty, |d| {
-                d.child(div().flex().flex_col().w_full().children(lines))
-            })
+            .children(body)
     }
 }
 
@@ -403,71 +479,140 @@ fn marked_spans(line: &str) -> Vec<(std::ops::Range<usize>, Mark)> {
     out
 }
 
-/// One line of the box: its pieces, the selection and the caret.
-fn line_row(
-    line: &str,
-    at: usize,
-    cursor: usize,
-    selection: Option<(usize, usize)>,
-    focused: bool,
-    marks: bool,
-    caret_color: Hsla,
-) -> gpui::Div {
-    let spans = if marks { marked_spans(line) } else { Vec::new() };
-    let here = |byte: usize| byte.checked_sub(at).filter(|b| *b <= line.len());
-    let caret = here(cursor).filter(|_| focused && selection.is_none());
-    let mut cuts = vec![0, line.len()];
-    for (span, _) in &spans {
-        cuts.extend([span.start, span.start + 1, span.end - 1, span.end]);
-    }
-    if let Some((start, end)) = selection {
-        cuts.extend([here(start), here(end)].into_iter().flatten());
-    }
-    cuts.extend(caret);
-    cuts.sort_unstable();
-    cuts.dedup();
-    let bar = || div().w(px(1.5)).h(px(18.0)).bg(caret_color).into_any_element();
-    let mut row: Vec<gpui::AnyElement> = Vec::new();
-    for pair in cuts.windows(2) {
-        let (from, to) = (pair[0], pair[1]);
-        if caret == Some(from) {
-            row.push(bar());
+/// The text as drawn, its markers hidden, and how it maps to what was typed.
+struct Shown {
+    text: String,
+    /// (start in `text`, start in the typed text, length)
+    pieces: Vec<(usize, usize, usize)>,
+    /// Styled stretches of `text`.
+    marks: Vec<(std::ops::Range<usize>, Mark)>,
+}
+
+impl Shown {
+    fn new(value: &str, marked: bool) -> Self {
+        let mut out = Self {
+            text: String::new(),
+            pieces: Vec::new(),
+            marks: Vec::new(),
+        };
+        let mut at = 0;
+        for (n, line) in value.split('\n').enumerate() {
+            if n > 0 {
+                out.push(value, at - 1, at);
+            }
+            let spans = if marked { marked_spans(line) } else { Vec::new() };
+            let mut from = 0;
+            for (span, mark) in spans {
+                out.push(value, at + from, at + span.start);
+                let start = out.text.len();
+                out.push(value, at + span.start + 1, at + span.end - 1);
+                out.marks.push((start..out.text.len(), mark));
+                from = span.end;
+            }
+            out.push(value, at + from, at + line.len());
+            at += line.len() + 1;
         }
-        let span = spans.iter().find(|(s, _)| s.start <= from && to <= s.end);
-        // The markers themselves are not shown.
-        if span.is_some_and(|(s, _)| from == s.start || to == s.end) {
-            continue;
+        out
+    }
+
+    fn push(&mut self, value: &str, from: usize, to: usize) {
+        if from < to {
+            self.pieces.push((self.text.len(), from, to - from));
+            self.text.push_str(&value[from..to]);
         }
-        let selected = selection.is_some_and(|(s, e)| s <= at + from && at + to <= e);
-        row.push(
-            div()
-                .when_some(span.map(|(_, mark)| *mark), |d, mark| match mark {
-                    Mark::Code => d
-                        .px_1()
-                        .rounded(px(4.0))
-                        .border_1()
-                        .border_color(gpui::rgba(0x8888884D))
-                        .bg(gpui::rgba(0x88888822))
-                        .text_color(rgb(0xE8912D)),
-                    Mark::Bold => d.font_weight(gpui::FontWeight::BOLD),
-                    Mark::Italic => d.italic(),
-                    Mark::Strike => d.line_through(),
-                })
-                .when(selected, |d| d.bg(gpui::rgba(0x1D9BD155)))
-                .child(line[from..to].to_string())
-                .into_any_element(),
-        );
     }
-    if caret == Some(line.len()) {
-        row.push(bar());
+
+    /// Where a byte of the typed text is drawn.
+    fn shown(&self, source: usize) -> usize {
+        for &(shown, from, len) in &self.pieces {
+            if source <= from + len {
+                return shown + source.saturating_sub(from);
+            }
+        }
+        self.text.len()
     }
-    div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .w_full()
-        .min_h(px(22.0))
-        .children(row)
+
+    /// The byte of the typed text drawn at `shown`.
+    fn source(&self, shown: usize) -> usize {
+        let mut last = 0;
+        for &(start, from, len) in &self.pieces {
+            if shown <= start + len {
+                return from + shown.saturating_sub(start);
+            }
+            last = from + len;
+        }
+        last
+    }
+
+    /// Marks and selection (given in typed bytes) as stretches not overlapping.
+    fn highlights(
+        &self,
+        selection: Option<std::ops::Range<usize>>,
+    ) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+        let selection = selection.map(|r| self.shown(r.start)..self.shown(r.end));
+        let mut cuts: Vec<usize> = self
+            .marks
+            .iter()
+            .flat_map(|(r, _)| [r.start, r.end])
+            .chain(selection.iter().flat_map(|r| [r.start, r.end]))
+            .collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        cuts.windows(2)
+            .filter_map(|pair| {
+                let (from, to) = (pair[0], pair[1]);
+                let mark = self.marks.iter().find(|(r, _)| r.start <= from && to <= r.end);
+                let selected = selection
+                    .as_ref()
+                    .is_some_and(|r| r.start <= from && to <= r.end);
+                let mut style = HighlightStyle::default();
+                match mark.map(|m| m.1) {
+                    Some(Mark::Code) => {
+                        style.color = Some(rgb(0xE8912D).into());
+                        style.background_color = Some(gpui::rgba(0x88888822).into());
+                    }
+                    Some(Mark::Bold) => style.font_weight = Some(gpui::FontWeight::BOLD),
+                    Some(Mark::Italic) => style.font_style = Some(gpui::FontStyle::Italic),
+                    Some(Mark::Strike) => {
+                        style.strikethrough = Some(gpui::StrikethroughStyle {
+                            thickness: px(1.0),
+                            color: None,
+                        })
+                    }
+                    None => {}
+                }
+                if selected {
+                    style.background_color = Some(gpui::rgba(0x1D9BD155).into());
+                }
+                (mark.is_some() || selected).then_some((from..to, style))
+            })
+            .collect()
+    }
+}
+
+/// The closest character boundary at or before `index`.
+fn boundary(s: &str, index: usize) -> usize {
+    let mut i = index.min(s.len());
+    while !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+/// The word around `index`; empty when there is none.
+fn word_at(s: &str, index: usize) -> std::ops::Range<usize> {
+    let part = |c: char| c.is_alphanumeric() || c == '_';
+    let start = s[..index]
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| part(*c))
+        .last()
+        .map_or(index, |(i, _)| i);
+    let end = s[index..]
+        .char_indices()
+        .find(|(_, c)| !part(*c))
+        .map_or(s.len(), |(i, _)| index + i);
+    start..end
 }
 
 #[cfg(test)]
@@ -482,6 +627,18 @@ mod mark_tests {
             vec![(2..5, Mark::Bold), (6..9, Mark::Italic), (10..13, Mark::Strike)]
         );
         assert!(marked_spans("snake_case_name 2 * 3 * 4 ``").is_empty());
+    }
+
+    #[test]
+    fn hidden_markers_keep_positions_right() {
+        let shown = Shown::new("a *é* b\nfin", true);
+        assert_eq!(shown.text, "a é b\nfin");
+        // After the hidden markers, both ways.
+        assert_eq!(shown.source(shown.shown(8)), 8);
+        assert_eq!(shown.shown(3), 2);
+        assert_eq!(shown.source(shown.text.len()), "a *é* b\nfin".len());
+        assert_eq!(Shown::new("*a*", false).text, "*a*");
+        assert_eq!(word_at("un été là", 5), 3..8);
     }
 }
 

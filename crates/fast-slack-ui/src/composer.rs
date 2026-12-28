@@ -101,6 +101,8 @@ impl SlackApp {
                         div()
                             .px_3()
                             .py_1()
+                            .w_full()
+                            .min_w_0()
                             .min_h(px(40.0))
                             .flex()
                             .items_center()
