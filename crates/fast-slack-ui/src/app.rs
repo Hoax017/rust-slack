@@ -140,6 +140,9 @@ pub struct SlackApp {
     pub thread_input: Entity<SlackTextInput>,
     pub canvas_input: Entity<SlackTextInput>,
     pub switcher_input: Entity<SlackTextInput>,
+    /// Row of the search box that Enter opens.
+    pub switcher_selected: usize,
+    pub switcher_scroll: gpui::ScrollHandle,
     pub emoji_input: Entity<SlackTextInput>,
     /// The emoji picker: `Some(None)` writes into the message, `Some(Some(id))`
     /// reacts to that message.
@@ -260,7 +263,7 @@ impl SlackApp {
         let canvas_input =
             cx.new(|cx| SlackTextInput::new("Add a checklist item to Canvas...", false, cx));
         let switcher_input =
-            cx.new(|cx| SlackTextInput::new("Jump to channel, group, or DM...", false, cx));
+            cx.new(|cx| SlackTextInput::new("Rechercher", false, cx));
 
         let emoji_input = cx.new(|cx| SlackTextInput::new("Chercher un emoji...", false, cx));
         cx.subscribe(&emoji_input, |this: &mut Self, _, ev: &TextInputEvent, cx| {
@@ -317,20 +320,15 @@ impl SlackApp {
         cx.subscribe(&switcher_input, |this: &mut Self, _, ev: &TextInputEvent, cx| {
             match ev {
                 TextInputEvent::Changed(typed) => {
+                    this.switcher_selected = 0;
+                    this.switcher_scroll.scroll_to_item(0);
                     this.preview_search(typed.clone(), cx);
                     cx.notify();
                 }
                 TextInputEvent::Escape => this.close_quick_switcher(cx),
                 TextInputEvent::Submitted(query) => {
-                    if let Some(ch_id) = this.first_matching_channel(query) {
-                        this.select_channel(ch_id, cx);
-                        this.close_quick_switcher(cx);
-                    } else {
-                        // No such conversation: search the current one.
-                        let query = query.clone();
-                        this.close_quick_switcher(cx);
-                        this.search_here(query, cx);
-                    }
+                    let query = query.trim().to_string();
+                    this.open_switcher_row(&query, this.switcher_selected, cx);
                 }
             }
         })
@@ -597,6 +595,8 @@ impl SlackApp {
             thread_input,
             canvas_input,
             switcher_input,
+            switcher_selected: 0,
+            switcher_scroll: Default::default(),
             emoji_input,
             emoji_picker: None,
             emoji_tab: 0,
@@ -1291,6 +1291,8 @@ impl SlackApp {
 
     pub fn open_quick_switcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.quick_switcher_open = true;
+        self.switcher_selected = 0;
+        self.switcher_scroll.scroll_to_item(0);
         let fh = self.switcher_input.read(cx).focus_handle(cx);
         window.focus(&fh);
         cx.notify();

@@ -11,6 +11,8 @@ use tracing::{error, info, warn};
 /// One message found in a conversation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchHit {
+    pub channel_id: String,
+    pub channel_name: String,
     pub author: String,
     pub user_id: String,
     /// What was written, without the attached files' lines.

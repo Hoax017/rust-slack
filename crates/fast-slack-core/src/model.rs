@@ -102,6 +102,8 @@ impl CanvasDoc {
 pub struct UserProfile {
     pub id: String,
     pub name: String,
+    /// First and last name, when Slack gives them; else empty.
+    pub real_name: String,
     pub handle: String,
     pub title: String,
     pub status_emoji: String,
@@ -131,6 +133,7 @@ impl UserProfile {
         let online = user.online || user.custom_str("presence") == Some("online");
 
         Self {
+            real_name: String::new(),
             id: user.id.clone(),
             name,
             handle: user
@@ -156,6 +159,7 @@ impl UserProfile {
         Self {
             id: id.to_string(),
             name: id.to_string(),
+            real_name: String::new(),
             handle: id.to_string(),
             title: "Team Member".into(),
             status_emoji: String::new(),

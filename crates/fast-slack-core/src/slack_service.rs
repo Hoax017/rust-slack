@@ -1641,9 +1641,10 @@ fn search_hits(body: &Value, channel_id: &str, session: &Session) -> Vec<SearchH
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|m| m["channel"]["id"].as_str() == Some(channel_id))
+        .filter(|m| channel_id.is_empty() || m["channel"]["id"].as_str() == Some(channel_id))
         .filter_map(|m| {
-            let message = parse_message(m, channel_id, session)?;
+            let found_in = m["channel"]["id"].as_str().unwrap_or(channel_id);
+            let message = parse_message(m, found_in, session)?;
             // Only the permalink says which thread a reply belongs to.
             let parent = m["permalink"]
                 .as_str()
@@ -1652,6 +1653,8 @@ fn search_hits(body: &Value, channel_id: &str, session: &Session) -> Vec<SearchH
             let marks = [crate::model::AUDIO_MARK, crate::model::FILE_MARK];
             let text: Vec<&str> = message.text.lines().filter(|l| !l.starts_with(marks)).collect();
             Some(SearchHit {
+                channel_id: found_in.to_string(),
+                channel_name: m["channel"]["name"].as_str().unwrap_or_default().to_string(),
                 clip: message.text.lines().find_map(crate::model::AudioClip::from_line),
                 transcript: m["files"]
                     .as_array()
@@ -1723,6 +1726,7 @@ fn parse_user(v: &Value) -> Option<UserProfile> {
     user.status_text = first(&[&p["status_text"]]).unwrap_or_default();
     // A custom emoji stays `:name:`: it is an image.
     user.status_emoji = replace_emojis(&first(&[&p["status_emoji"]]).unwrap_or_default());
+    user.real_name = first(&[&p["real_name"], &v["real_name"]]).unwrap_or_default();
     user.name = name;
     user.deactivated = v["deleted"].as_bool() == Some(true);
     user.bot = v["is_bot"].as_bool() == Some(true) || id == "USLACKBOT";

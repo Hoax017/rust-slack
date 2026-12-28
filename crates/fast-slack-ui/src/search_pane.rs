@@ -2,7 +2,7 @@
 use crate::app::{RightPane, SlackApp};
 use crate::components::user_avatar;
 use chrono::{DateTime, Datelike, Local, Timelike};
-use fast_slack_core::{BackendCommand, SearchHit};
+use fast_slack_core::{BackendCommand, ChannelKind, SearchHit};
 use gpui::{AnyElement, Context, FontWeight, HighlightStyle, StyledText, div, prelude::*, px};
 use std::collections::HashSet;
 use std::ops::Range;
@@ -19,6 +19,11 @@ pub struct SearchPane {
     pub recent: bool,
     pub from_me: bool,
     pub has_link: bool,
+    /// Messages where I am: in the thread or the conversation.
+    pub with_me: bool,
+    pub threads_only: bool,
+    /// Every conversation, not only the open one.
+    pub everywhere: bool,
     expanded: HashSet<usize>,
 }
 
@@ -111,6 +116,18 @@ impl SlackApp {
     /// Searches the open conversation and shows what comes back beside it.
     pub fn search_here(&mut self, query: String, cx: &mut Context<Self>) {
         self.search_pane.query = query;
+        self.search_pane.everywhere = false;
+        self.show_search(cx);
+    }
+
+    /// Searches every conversation and shows what comes back in the pane.
+    pub fn search_everywhere(&mut self, query: String, cx: &mut Context<Self>) {
+        self.search_pane.query = query;
+        self.search_pane.everywhere = true;
+        self.show_search(cx);
+    }
+
+    fn show_search(&mut self, cx: &mut Context<Self>) {
         self.close_stages();
         self.leave_full_views();
         self.right_pane = RightPane::Search;
@@ -137,6 +154,7 @@ impl SlackApp {
                     && (this.search_pane.query != query || !same_conversation)
                 {
                     this.search_pane.query = query;
+                    this.search_pane.everywhere = false;
                     this.run_search(cx);
                 }
             })
@@ -146,7 +164,14 @@ impl SlackApp {
     }
 
     pub fn run_search(&mut self, cx: &mut Context<Self>) {
-        let channel_id = self.active_channel_id.clone();
+        if self.search_pane.query.is_empty() {
+            return;
+        }
+        let channel_id = if self.search_pane.everywhere {
+            String::new()
+        } else {
+            self.active_channel_id.clone()
+        };
         self.search_pane.expanded.clear();
         self.search_results = Some((channel_id.clone(), None));
         let mut query = self.search_pane.query.clone();
@@ -155,6 +180,12 @@ impl SlackApp {
         }
         if self.search_pane.has_link {
             query.push_str(" has:link");
+        }
+        if self.search_pane.with_me {
+            query.push_str(&format!(" with:<@{}>", self.current_user_id));
+        }
+        if self.search_pane.threads_only {
+            query.push_str(" is:thread");
         }
         self.search_pane.sent = query.clone();
         self.backend.send(BackendCommand::SearchChannel {
@@ -268,6 +299,17 @@ impl SlackApp {
             )]),
             None => StyledText::new(text),
         };
+        let everywhere = !in_box && self.search_pane.everywhere;
+        let place = everywhere.then(|| {
+            let known = self.channels.iter().find(|c| c.id == hit.channel_id);
+            match known {
+                Some(c) if c.kind == ChannelKind::Dm => c.name.clone(),
+                Some(c) => format!("#{}", c.name),
+                None => format!("#{}", hit.channel_name),
+            }
+        });
+        // Where it was found is where a click goes.
+        let channel_id = if everywhere { hit.channel_id.clone() } else { channel_id };
         let expanded = self.search_pane.expanded.contains(&i);
         let long = hit.text.chars().count() > AROUND * 3;
         let text = if expanded { hit.text.clone() } else { snippet(&hit.text, query) };
@@ -301,6 +343,9 @@ impl SlackApp {
                     .flex()
                     .flex_col()
                     .gap_1()
+                    .children(place.map(|name| {
+                        div().text_size(px(12.0)).text_color(t.text_muted).child(name)
+                    }))
                     .child(
                         div()
                             .flex()
