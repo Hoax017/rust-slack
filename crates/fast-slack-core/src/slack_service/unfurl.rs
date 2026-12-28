@@ -195,6 +195,27 @@ static ANONYMOUS: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
         .ok()
 });
 
+/// The largest of the PNG pictures an icon file holds: it is a list of them.
+fn png_of_icon(bytes: &[u8]) -> Option<&[u8]> {
+    if !bytes.starts_with(&[0, 0, 1, 0]) {
+        return None;
+    }
+    let count = usize::from(u16::from_le_bytes([*bytes.get(4)?, *bytes.get(5)?]));
+    let number = |at: usize| {
+        let four = bytes.get(at..at + 4)?.try_into().ok()?;
+        usize::try_from(u32::from_le_bytes(four)).ok()
+    };
+    (0..count)
+        .filter_map(|i| {
+            // Each entry is 16 bytes and ends with its size and place.
+            let entry = 6 + 16 * i;
+            let (size, at) = (number(entry + 8)?, number(entry + 12)?);
+            bytes.get(at..at.checked_add(size)?)
+        })
+        .filter(|picture| picture.starts_with(b"\x89PNG"))
+        .max_by_key(|picture| picture.len())
+}
+
 /// The file extension of the pictures that are accepted.
 fn extension(content_type: &str) -> Option<&'static str> {
     match content_type.split(';').next()?.trim() {
@@ -202,6 +223,7 @@ fn extension(content_type: &str) -> Option<&'static str> {
         "image/jpeg" | "image/jpg" => Some("jpg"),
         "image/gif" => Some("gif"),
         "image/webp" => Some("webp"),
+        "image/x-icon" | "image/vnd.microsoft.icon" => Some("ico"),
         _ => None,
     }
 }
@@ -221,6 +243,10 @@ async fn fetch_image(url: &str) -> Option<PathBuf> {
         }
         bytes.extend_from_slice(&chunk);
     }
+    let (bytes, extension) = match extension {
+        "ico" => (png_of_icon(&bytes)?.to_vec(), "png"),
+        other => (bytes, other),
+    };
     let folder = std::env::temp_dir().join("fast-slack-previews");
     let mut hash = std::hash::DefaultHasher::new();
     std::hash::Hash::hash(url, &mut hash);
@@ -371,6 +397,23 @@ mod tests {
         let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
         assert_eq!(cards[0].fields, [pair("Website", "https://a.test"), pair("Stars", "12")]);
         assert!(cards[0].bar && !cards[0].linked);
+    }
+
+    #[test]
+    fn the_largest_png_of_an_icon_is_taken() {
+        let pictures: [&[u8]; 2] = [b"\x89PNGa", b"\x89PNGbigger"];
+        let mut icon = vec![0, 0, 1, 0, 2, 0];
+        let mut at = 6 + 16 * 2;
+        for p in pictures {
+            icon.extend([0; 8]);
+            icon.extend((p.len() as u32).to_le_bytes());
+            icon.extend((at as u32).to_le_bytes());
+            at += p.len();
+        }
+        icon.extend(pictures.concat());
+        assert_eq!(png_of_icon(&icon), Some(pictures[1]));
+        assert_eq!(png_of_icon(b"\x89PNG"), None);
+        assert_eq!(png_of_icon(&[0, 0, 1, 0, 9, 0]), None);
     }
 
     #[test]
