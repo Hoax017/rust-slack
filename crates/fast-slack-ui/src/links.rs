@@ -103,6 +103,9 @@ impl SlackApp {
 
     /// Asks Slack for the previews of the links written, once typing pauses.
     pub fn ask_draft_previews(&mut self, cx: &mut Context<Self>) {
+        // A link erased and written again gets its preview back.
+        let written = self.draft_links(cx);
+        self.refused_previews.retain(|u| written.contains(u));
         if self.draft_links(cx).iter().all(|u| self.draft_previews.contains_key(u)) {
             return;
         }

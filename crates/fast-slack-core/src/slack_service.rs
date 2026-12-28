@@ -1723,8 +1723,9 @@ async fn refuse_cards(api: &Api, channel_id: String, ts: String, mut urls: Vec<S
             continue;
         };
         for card in body["messages"][0]["attachments"].as_array().into_iter().flatten() {
-            let from = bare(card["from_url"].as_str().unwrap_or(""));
-            let Some(found) = urls.iter().position(|u| bare(u) == from) else {
+            // A redirected link is kept as written under `original_url`.
+            let written = ["from_url", "original_url"].map(|k| card[k].as_str().map(bare));
+            let Some(found) = urls.iter().position(|u| written.iter().flatten().any(|w| *w == bare(u))) else {
                 continue;
             };
             let id = card["id"].as_u64().unwrap_or(0).to_string();

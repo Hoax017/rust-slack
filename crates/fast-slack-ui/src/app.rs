@@ -1353,6 +1353,7 @@ impl SlackApp {
             None if !text.is_empty() => self.send_channel_message(text, cx),
             None => {}
         }
+        self.refused_previews.clear();
     }
 
     pub fn send_channel_message(&mut self, text: String, cx: &mut Context<Self>) {
