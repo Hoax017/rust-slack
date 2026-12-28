@@ -1,6 +1,6 @@
 use gpui::{
     ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, HighlightStyle, Hsla,
-    KeyDownEvent, Pixels, Point, SharedString, StyledText, TextLayout, Window, canvas, div, fill,
+    KeyDownEvent, Pixels, Point, ScrollHandle, SharedString, StyledText, TextLayout, Window, canvas, div, fill,
     point, prelude::*, px, rgb, size,
 };
 
@@ -29,6 +29,10 @@ pub struct SlackTextInput {
     caret_color: Hsla,
     /// Where the text was last drawn, to find what the mouse points at.
     drawn: Option<(TextLayout, Shown)>,
+    /// A long text scrolls inside its box.
+    scroll: ScrollHandle,
+    /// Where the cursor was last brought into view: the wheel is then free.
+    followed: usize,
 }
 
 impl SlackTextInput {
@@ -49,6 +53,8 @@ impl SlackTextInput {
             placeholder_color: rgb(0x9A9B9E).into(),
             caret_color: rgb(0x1D9BD1).into(),
             drawn: None,
+            scroll: ScrollHandle::new(),
+            followed: 0,
         }
     }
 
@@ -363,25 +369,50 @@ impl Render for SlackTextInput {
         let caret_col = self.caret_color;
 
         self.drawn = None;
+        let follow = cursor != std::mem::replace(&mut self.followed, cursor);
+        let scroll = self.scroll.clone();
+        // Never taller than this, so that the box stays on screen.
+        let tallest = (window.viewport_size().height * 0.4).max(px(110.0));
         let body = (!is_empty).then(|| {
             // Only where messages are written is the markup shown as it will read.
             let shown = Shown::new(&self.value, self.multiline);
             let text = StyledText::new(SharedString::from(shown.text.clone()))
                 .with_highlights(shown.highlights(selection.clone()));
             let layout = text.layout().clone();
-            let caret = (is_focused && selection.is_none()).then(|| shown.shown(cursor));
+            let index = shown.shown(cursor);
+            let caret = is_focused && selection.is_none();
             self.drawn = Some((layout.clone(), shown));
             div()
                 .relative()
+                .flex_none()
                 .w_full()
                 .min_w_0()
                 .child(text)
                 // Drawn after the text, which has its layout by then.
-                .children(caret.map(|index| {
+                .child(
                     canvas(
                         |_, _, _| {},
                         move |_, _, window, _| {
-                            if let Some(at) = layout.position_for_index(index) {
+                            let Some(at) = layout.position_for_index(index) else {
+                                return;
+                            };
+                            if follow {
+                                let view = scroll.bounds();
+                                let line = layout.line_height();
+                                let by = if at.y < view.top() {
+                                    view.top() - at.y
+                                } else if at.y + line > view.bottom() {
+                                    view.bottom() - at.y - line
+                                } else {
+                                    px(0.0)
+                                };
+                                if by != px(0.0) {
+                                    let offset = scroll.offset();
+                                    scroll.set_offset(point(offset.x, offset.y + by));
+                                    window.request_animation_frame();
+                                }
+                            }
+                            if caret {
                                 let top = at + point(px(0.0), px(2.0));
                                 let bar = gpui::Bounds::new(top, size(px(1.5), px(18.0)));
                                 window.paint_quad(fill(bar, caret_col));
@@ -389,11 +420,15 @@ impl Render for SlackTextInput {
                         },
                     )
                     .absolute()
-                    .size_full()
-                }))
+                    .size_full(),
+                )
         });
 
         div()
+            .id("slack-text-input")
+            .track_scroll(&self.scroll)
+            .overflow_y_scroll()
+            .max_h(tallest)
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::handle_key_down))
             .on_mouse_down(
@@ -412,8 +447,9 @@ impl Render for SlackTextInput {
             .w_full()
             .min_w_0()
             .min_h(px(22.0))
+            // A column, not centred: the top of a long text must stay reachable.
             .flex()
-            .items_center()
+            .flex_col()
             .cursor_text()
             .text_size(px(15.0))
             .line_height(px(22.0))
