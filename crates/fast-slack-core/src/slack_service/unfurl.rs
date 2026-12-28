@@ -22,7 +22,7 @@ pub(super) fn link_previews(v: &Value, users: &HashMap<String, UserProfile>) -> 
         .collect()
 }
 
-fn link_preview(a: &Value, users: &HashMap<String, UserProfile>) -> Option<LinkPreview> {
+pub(super) fn link_preview(a: &Value, users: &HashMap<String, UserProfile>) -> Option<LinkPreview> {
     let raw = |key: &str| a[key].as_str().unwrap_or("");
     let shown = |key: &str| replace_emojis(&decode_text(&unlink(raw(key)), users));
     let line = |key: &str| shown(key).split_whitespace().collect::<Vec<_>>().join(" ");

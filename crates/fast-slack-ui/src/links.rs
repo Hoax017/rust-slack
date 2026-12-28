@@ -1,7 +1,9 @@
 //! The cards of unfurled links, under a message.
 use crate::app::SlackApp;
+use crate::text_input::links_in;
+use std::time::Duration;
 use crate::theme::SlackTheme;
-use fast_slack_core::{Action, LinkPreview, SlackMessage, avatars};
+use fast_slack_core::{Action, BackendCommand, LinkPreview, SlackMessage, avatars};
 use gpui::{Context, Render, Window, FontWeight, ObjectFit, SharedString, div, img, prelude::*, px, rgb, rgba};
 
 const CARD_W: f32 = 500.0;
@@ -86,6 +88,117 @@ impl SlackApp {
             .collect()
     }
 
+    /// The addresses written in the composer.
+    fn draft_links(&self, cx: &mut Context<Self>) -> Vec<String> {
+        let value = self.composer_input.read(cx).value().to_string();
+        let mut seen = Vec::new();
+        for range in links_in(&value) {
+            let url = value[range].to_string();
+            if !seen.contains(&url) {
+                seen.push(url);
+            }
+        }
+        seen
+    }
+
+    /// Asks Slack for the previews of the links written, once typing pauses.
+    pub fn ask_draft_previews(&mut self, cx: &mut Context<Self>) {
+        if self.draft_links(cx).iter().all(|u| self.draft_previews.contains_key(u)) {
+            return;
+        }
+        let typed = self.composer_input.read(cx).value().to_string();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(500)).await;
+            this.update(cx, |this, cx| {
+                if this.composer_input.read(cx).value() != typed {
+                    return;
+                }
+                for url in this.draft_links(cx) {
+                    if !this.draft_previews.contains_key(&url) {
+                        this.draft_previews.insert(url.clone(), None);
+                        let channel_id = this.active_channel_id.clone();
+                        this.backend.send(BackendCommand::UnfurlLink { channel_id, url });
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Says, before a message leaves, which previews were closed.
+    pub fn refuse_previews(&mut self, channel_id: &str, text: &str) {
+        let links: Vec<&str> = links_in(text).into_iter().map(|r| &text[r]).collect();
+        let urls: Vec<String> = links
+            .iter()
+            .filter(|u| self.refused_previews.contains(**u))
+            .map(|u| u.to_string())
+            .collect();
+        self.refused_previews.clear();
+        if !urls.is_empty() {
+            let all = links.iter().all(|l| urls.iter().any(|u| u == l));
+            let channel_id = channel_id.to_string();
+            self.backend.send(BackendCommand::NoPreview { channel_id, urls, all });
+        }
+    }
+
+    /// Under what is being written, how its links will show.
+    pub fn draft_cards(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let t = self.theme;
+        let cards: Vec<_> = self
+            .draft_links(cx)
+            .into_iter()
+            .filter(|url| !self.refused_previews.contains(url))
+            .filter_map(|url| Some((self.draft_previews.get(&url)?.clone()?, url)))
+            .enumerate()
+            .map(|(i, (p, url))| {
+                let close = div()
+                    .id(("draft-close", i))
+                    .absolute()
+                    .top(px(-8.0))
+                    .right(px(-8.0))
+                    .size(px(20.0))
+                    .rounded_full()
+                    .bg(t.surface_bg)
+                    .border_1()
+                    .border_color(t.border)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(11.0))
+                    .text_color(t.text_primary)
+                    .cursor_pointer()
+                    .child("✕")
+                    .tooltip(move |_, cx| {
+                        let tip = RemoveTip { theme: t, label: "Supprimer l'aperçu du lien" };
+                        cx.new(|_| tip).into()
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.refused_previews.insert(url.clone());
+                        cx.notify();
+                    }));
+                let line = |text: String| div().w_full().truncate().text_size(px(13.0)).child(text);
+                let (first, second) = if p.service.is_empty() {
+                    (p.title, p.text)
+                } else {
+                    (p.service, p.title)
+                };
+                div()
+                    .relative()
+                    .w(px(260.0))
+                    .px_3()
+                    .py_2()
+                    .rounded(px(6.0))
+                    .border_1()
+                    .border_color(t.border)
+                    .child(line(first).font_weight(FontWeight::BOLD).text_color(t.text_primary))
+                    .child(line(second).font_weight(FontWeight::BOLD).text_color(t.link_blue))
+                    .child(close)
+            })
+            .collect();
+        (!cards.is_empty()).then(|| div().px_3().pt_2().pb_1().flex().flex_wrap().gap_3().children(cards))
+    }
+
     /// The cross over a card's corner, shown when the card is under the mouse.
     fn remove_button(
         &self,
@@ -117,7 +230,7 @@ impl SlackApp {
             .group_hover(group, |s| s.visible())
             .child("✕")
             .tooltip(move |_, cx| {
-                let tip = RemoveTip { theme: t };
+                let tip = RemoveTip { theme: t, label: "Supprimer l'aperçu" };
                 cx.new(|_| tip).into()
             })
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -478,6 +591,7 @@ impl Render for CardTip {
 
 struct RemoveTip {
     theme: SlackTheme,
+    label: &'static str,
 }
 
 impl Render for RemoveTip {
@@ -494,7 +608,7 @@ impl Render for RemoveTip {
             .text_size(px(13.0))
             .font_weight(FontWeight::BOLD)
             .text_color(t.text_primary)
-            .child("Supprimer l'aperçu")
+            .child(self.label)
     }
 }
 

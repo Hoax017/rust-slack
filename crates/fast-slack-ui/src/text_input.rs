@@ -375,11 +375,18 @@ impl Render for SlackTextInput {
         let tallest = (window.viewport_size().height * 0.4).max(px(110.0));
         let body = (!is_empty).then(|| {
             // Only where messages are written is the markup shown as it will read.
-            let shown = Shown::new(&self.value, self.multiline);
+            let shown = Shown::new(&self.value, self.multiline, Some(cursor));
             let text = StyledText::new(SharedString::from(shown.text.clone()))
                 .with_highlights(shown.highlights(selection.clone()));
             let layout = text.layout().clone();
             let index = shown.shown(cursor);
+            let chains: Vec<(usize, Option<Hsla>)> = shown
+                .marks
+                .iter()
+                .filter(|m| m.1 == Mark::Link)
+                .map(|m| (m.0.start, Some(rgb(0x1D9BD1).into())))
+                .collect();
+            let chained = layout.clone();
             let caret = is_focused && selection.is_none();
             self.drawn = Some((layout.clone(), shown));
             div()
@@ -388,6 +395,7 @@ impl Render for SlackTextInput {
                 .w_full()
                 .min_w_0()
                 .child(text)
+                .child(crate::selectable::chains(chained, chains))
                 // Drawn after the text, which has its layout by then.
                 .child(
                     canvas(
@@ -473,6 +481,7 @@ impl Render for SlackTextInput {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Mark {
+    Link,
     Code,
     Bold,
     Italic,
@@ -516,6 +525,24 @@ fn marked_spans(line: &str) -> Vec<(std::ops::Range<usize>, Mark)> {
     out
 }
 
+const SCHEMES: [&str; 2] = ["https://", "http://"];
+
+/// The web addresses written in `text`.
+pub(crate) fn links_in(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for word in text.split_inclusive(char::is_whitespace) {
+        let kept = word.trim_end().trim_end_matches(['.', ',', ';', ':', '!', '?', ')']);
+        let host = SCHEMES.iter().find_map(|s| kept.strip_prefix(s));
+        let dotted = |h: &str| h.split('/').next().is_some_and(|h| h.trim_end_matches('.').contains('.'));
+        if host.is_some_and(dotted) {
+            out.push(at..at + kept.len());
+        }
+        at += word.len();
+    }
+    out
+}
+
 /// The text as drawn, its markers hidden, and how it maps to what was typed.
 struct Shown {
     text: String,
@@ -526,7 +553,7 @@ struct Shown {
 }
 
 impl Shown {
-    fn new(value: &str, marked: bool) -> Self {
+    fn new(value: &str, marked: bool, cursor: Option<usize>) -> Self {
         let mut out = Self {
             text: String::new(),
             pieces: Vec::new(),
@@ -540,16 +567,46 @@ impl Shown {
             let spans = if marked { marked_spans(line) } else { Vec::new() };
             let mut from = 0;
             for (span, mark) in spans {
-                out.push(value, at + from, at + span.start);
+                out.push_linked(value, at + from, at + span.start, cursor);
                 let start = out.text.len();
                 out.push(value, at + span.start + 1, at + span.end - 1);
                 out.marks.push((start..out.text.len(), mark));
                 from = span.end;
             }
-            out.push(value, at + from, at + line.len());
+            if marked {
+                out.push_linked(value, at + from, at + line.len(), cursor);
+            } else {
+                out.push(value, at + from, at + line.len());
+            }
             at += line.len() + 1;
         }
         out
+    }
+
+    /// Like `push`, addresses reading as Slack shows them: a chain and no
+    /// scheme. The one the cursor is inside stays whole, to be corrected.
+    fn push_linked(&mut self, value: &str, from: usize, to: usize, cursor: Option<usize>) {
+        if from >= to {
+            return;
+        }
+        let mut done = from;
+        for link in links_in(&value[from..to]) {
+            let (start, end) = (from + link.start, from + link.end);
+            if cursor.is_some_and(|c| c > start && c < end) {
+                continue;
+            }
+            let scheme = SCHEMES
+                .iter()
+                .find(|s| value[start..].starts_with(**s))
+                .map_or(0, |s| s.len());
+            self.push(value, done, start);
+            let chip = self.text.len();
+            self.text.push_str(crate::selectable::LINK_ROOM);
+            self.push(value, start + scheme, end);
+            self.marks.push((chip..self.text.len(), Mark::Link));
+            done = end;
+        }
+        self.push(value, done, to);
     }
 
     fn push(&mut self, value: &str, from: usize, to: usize) {
@@ -616,6 +673,10 @@ impl Shown {
                             color: None,
                         })
                     }
+                    Some(Mark::Link) => {
+                        style.color = Some(rgb(0x1D9BD1).into());
+                        style.background_color = Some(gpui::rgba(0x1D9BD126).into());
+                    }
                     None => {}
                 }
                 if selected {
@@ -667,14 +728,26 @@ mod mark_tests {
     }
 
     #[test]
+    fn addresses_read_as_chips_unless_the_cursor_is_inside() {
+        let value = "voir https://a.fr/x. ok";
+        assert_eq!(links_in(value), vec![5..19]);
+        assert!(links_in("https://rien http:// a.fr").is_empty());
+        let chip = Shown::new(value, true, Some(value.len()));
+        assert_eq!(chip.text, format!("voir {}a.fr/x. ok", crate::selectable::LINK_ROOM));
+        assert_eq!(chip.source(chip.shown(19)), 19);
+        assert_eq!(chip.source(chip.text.len()), value.len());
+        assert_eq!(Shown::new(value, true, Some(9)).text, value);
+    }
+
+    #[test]
     fn hidden_markers_keep_positions_right() {
-        let shown = Shown::new("a *é* b\nfin", true);
+        let shown = Shown::new("a *é* b\nfin", true, None);
         assert_eq!(shown.text, "a é b\nfin");
         // After the hidden markers, both ways.
         assert_eq!(shown.source(shown.shown(8)), 8);
         assert_eq!(shown.shown(3), 2);
         assert_eq!(shown.source(shown.text.len()), "a *é* b\nfin".len());
-        assert_eq!(Shown::new("*a*", false).text, "*a*");
+        assert_eq!(Shown::new("*a*", false, None).text, "*a*");
         assert_eq!(word_at("un été là", 5), 3..8);
     }
 }

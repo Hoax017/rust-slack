@@ -142,6 +142,11 @@ pub struct SlackApp {
     pub switcher_input: Entity<SlackTextInput>,
     /// Row of the search box that Enter opens.
     pub switcher_selected: usize,
+    /// Previews of the links being written; `None` while asked or when there is
+    /// none.
+    pub draft_previews: HashMap<String, Option<fast_slack_core::LinkPreview>>,
+    /// Links whose preview was closed: sent without it.
+    pub refused_previews: HashSet<String>,
     /// People whose presence was asked since the box opened.
     pub switcher_asked: HashSet<String>,
     pub switcher_scroll: gpui::ScrollHandle,
@@ -294,6 +299,7 @@ impl SlackApp {
                     if !text.is_empty() {
                         this.maybe_send_typing();
                     }
+                    this.ask_draft_previews(cx);
                 }
                 TextInputEvent::Escape => {
                     this.cancel_editing(cx);
@@ -600,6 +606,8 @@ impl SlackApp {
             canvas_input,
             switcher_input,
             switcher_selected: 0,
+            draft_previews: Default::default(),
+            refused_previews: Default::default(),
             switcher_asked: Default::default(),
             switcher_scroll: Default::default(),
             emoji_input,
@@ -967,6 +975,9 @@ impl SlackApp {
                     .timestamp_opt(at, 0)
                     .single()
                     .map(|t| format!("Message programmé le {}", t.format("%d/%m à %H:%M")));
+            }
+            BackendUpdate::LinkUnfurled { url, preview } => {
+                self.draft_previews.insert(url, preview.map(|p| *p));
             }
             BackendUpdate::SearchResults { channel_id, query, hits } => {
                 if let Some((asked, found)) = &mut self.search_results
@@ -1366,6 +1377,7 @@ impl SlackApp {
             channel_id: channel_id.clone(),
             is_typing: false,
         });
+        self.refuse_previews(&channel_id, &text);
         self.backend.send(BackendCommand::SendMessage {
             channel_id,
             text,

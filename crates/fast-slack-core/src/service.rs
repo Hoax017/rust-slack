@@ -266,6 +266,17 @@ pub enum BackendCommand {
     },
     /// The rows of the direct message list on screen that miss something:
     /// (conversation, time of its last message), and the people across them.
+    /// How Slack would preview a link being written.
+    UnfurlLink {
+        channel_id: String,
+        url: String,
+    },
+    /// Previews taken off the next message written here: all, or these links'.
+    NoPreview {
+        channel_id: String,
+        urls: Vec<String>,
+        all: bool,
+    },
     /// Ask once who of these people is online.
     LoadPresence {
         ids: Vec<String>,
@@ -371,6 +382,11 @@ pub struct CallEntry {
 
 #[derive(Debug, Clone)]
 pub enum BackendUpdate {
+    /// Answer to [`BackendCommand::UnfurlLink`].
+    LinkUnfurled {
+        url: String,
+        preview: Option<Box<crate::model::LinkPreview>>,
+    },
     Directory(crate::directory::DirectoryUpdate),
     /// The answer to `Action::Image`; no path when it could not be fetched.
     ImageReady {
@@ -776,6 +792,8 @@ async fn run_backend_loop(
                     | BackendCommand::MarkRead { .. }
                     | BackendCommand::DmVisible { .. }
                     | BackendCommand::LoadPresence { .. }
+                    | BackendCommand::UnfurlLink { .. }
+                    | BackendCommand::NoPreview { .. }
                     | BackendCommand::SelectChannelAt { .. } => {}
                     // There is no huddle history to read here.
                     BackendCommand::Action(Action::Calls { .. }) => {

@@ -108,6 +108,7 @@ impl SlackApp {
                             .items_center()
                             .child(self.composer_input.clone()),
                     )
+                    .children(self.draft_cards(cx))
                     // Bottom Monochrome Icon Toolbar + Slack Split Send Button
                     .child(
                         div()

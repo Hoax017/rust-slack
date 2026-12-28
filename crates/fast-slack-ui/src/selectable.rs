@@ -2,7 +2,7 @@
 //! time, inside one message body.
 
 use crate::text_input::word_at;
-use gpui::{Bounds, TransformationMatrix, canvas, point, px, size, 
+use gpui::{TextLayout, Bounds, TransformationMatrix, canvas, point, px, size, 
     AnyElement, App, FocusHandle, Global, HighlightStyle, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, SharedString, StyledText, div, prelude::*,
 };
@@ -91,6 +91,33 @@ pub fn clear(cx: &mut App) {
 pub const LINK_ROOM: &str = "\u{2003}\u{2009}";
 const CHAIN: f32 = 14.0;
 
+/// The chains in the room kept before addresses; drawn over the text, after it.
+pub fn chains(layout: TextLayout, at: Vec<(usize, Option<gpui::Hsla>)>) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |_, _, window, cx| {
+            for (index, color) in at {
+                let Some(at) = layout.position_for_index(index) else {
+                    continue;
+                };
+                let top = at.y + (layout.line_height() - px(CHAIN)) / 2.0;
+                let bounds = Bounds::new(point(at.x + px(1.0), top), size(px(CHAIN), px(CHAIN)));
+                let color = color.unwrap_or_else(|| window.text_style().color);
+                // A missing icon only leaves the room empty.
+                let _ = window.paint_svg(
+                    bounds,
+                    "icons/link.svg".into(),
+                    TransformationMatrix::unit(),
+                    color,
+                    cx,
+                );
+            }
+        },
+    )
+    .absolute()
+    .size_full()
+}
+
 /// One line of a message body, `styles` being its own marks, in order.
 pub fn line(
     key: SharedString,
@@ -119,30 +146,7 @@ pub fn line(
         .filter(|l| lines[n].text[l.range.clone()].starts_with(LINK_ROOM))
         .map(|l| (l.range.start, color_at(l.range.start)))
         .collect();
-    let drawn = styled.layout().clone();
-    let chains = canvas(
-        |_, _, _| {},
-        move |_, _, window, cx| {
-            for (index, color) in chains {
-                let Some(at) = drawn.position_for_index(index) else {
-                    continue;
-                };
-                let top = at.y + (drawn.line_height() - px(CHAIN)) / 2.0;
-                let bounds = Bounds::new(point(at.x + px(1.0), top), size(px(CHAIN), px(CHAIN)));
-                let color = color.unwrap_or_else(|| window.text_style().color);
-                // A missing icon only leaves the room empty.
-                let _ = window.paint_svg(
-                    bounds,
-                    "icons/link.svg".into(),
-                    TransformationMatrix::unit(),
-                    color,
-                    cx,
-                );
-            }
-        },
-    )
-    .absolute()
-    .size_full();
+    let chains = self::chains(styled.layout().clone(), chains);
     div()
         .relative()
         .w_full()

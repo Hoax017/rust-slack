@@ -944,6 +944,7 @@ async fn run(
     let (move_tx, move_rx) = tokio::sync::mpsc::unbounded_channel();
     tokio::spawn(actions::moves(api.clone(), tx.clone(), move_rx));
 
+    let mut unwanted: HashMap<String, (Vec<String>, bool)> = HashMap::new();
     while let Some(cmd) = cmd_rx.recv().await {
         match cmd {
             BackendCommand::SelectChannel { channel_id } => {
@@ -979,14 +980,36 @@ async fn run(
                 };
                 view_tx.send_replace((Some(channel_id), Some(parent_message_id), anchor));
             }
+            BackendCommand::NoPreview { channel_id, urls, all } => {
+                unwanted.insert(channel_id, (urls, all));
+            }
+            BackendCommand::UnfurlLink { channel_id, url } => {
+                let (api, session, tx) = (api.clone(), session.clone(), tx.clone());
+                tokio::spawn(async move {
+                    let fields = [("url", url.clone()), ("channel", channel_id)];
+                    let preview = match api.post_form("chat.unfurlLink", &fields).await {
+                        Ok(body) => body["attachments"]
+                            .as_object()
+                            .and_then(|all| all.values().next())
+                            .and_then(|a| unfurl::link_preview(a, &session.users))
+                            .map(Box::new),
+                        Err(e) => {
+                            tracing::debug!(error = %e, "no preview for a link");
+                            None
+                        }
+                    };
+                    let _ = tx.send(BackendUpdate::LinkUnfurled { url, preview }).await;
+                });
+            }
             BackendCommand::SendMessage {
                 channel_id,
                 text,
                 parent_id,
             } => {
+                let without = parent_id.is_none().then(|| unwanted.remove(&channel_id)).flatten();
                 let (api, session, tx) = (api.clone(), session.clone(), tx.clone());
                 tokio::spawn(async move {
-                    if let Err(e) = send(&api, &session, &tx, channel_id, text, parent_id).await {
+                    if let Err(e) = send(&api, &session, &tx, channel_id, text, parent_id, without).await {
                         let _ = tx
                             .send(BackendUpdate::Error(format!("Send failed: {e:#}")))
                             .await;
@@ -1689,13 +1712,42 @@ fn search_hits(body: &Value, channel_id: &str, session: &Session) -> Vec<SearchH
         .collect()
 }
 
+/// Slack has no way to refuse one preview of several when posting: take it off
+/// once it is there.
+async fn refuse_cards(api: &Api, channel_id: String, ts: String, mut urls: Vec<String>) {
+    let bare = |url: &str| url.trim_end_matches('/').to_string();
+    for _ in 0..5 {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let query = [("channel", &*channel_id), ("latest", &*ts), ("inclusive", "true"), ("limit", "1")];
+        let Ok(body) = api.get("conversations.history", &query).await else {
+            continue;
+        };
+        for card in body["messages"][0]["attachments"].as_array().into_iter().flatten() {
+            let from = bare(card["from_url"].as_str().unwrap_or(""));
+            let Some(found) = urls.iter().position(|u| bare(u) == from) else {
+                continue;
+            };
+            let id = card["id"].as_u64().unwrap_or(0).to_string();
+            let fields = [("channel", channel_id.clone()), ("ts", ts.clone()), ("attachment", id)];
+            if let Err(e) = api.post_form("chat.deleteAttachment", &fields).await {
+                tracing::warn!(error = %e, "a refused preview stayed");
+            }
+            urls.remove(found);
+        }
+        if urls.is_empty() {
+            return;
+        }
+    }
+}
+
 async fn send(
-    api: &Api,
+    api: &Arc<Api>,
     session: &Session,
     tx: &async_channel::Sender<BackendUpdate>,
     channel_id: String,
     text: String,
     parent_id: Option<String>,
+    without: Option<(Vec<String>, bool)>,
 ) -> Result<()> {
     // Commands run on Slack; whatever they post shows up with the next refresh.
     if parent_id.is_none() && let Some((command, args)) = split_command(&text) {
@@ -1710,7 +1762,17 @@ async fn send(
     if let Some(parent) = &parent_id {
         body["thread_ts"] = json!(parent);
     }
+    if without.as_ref().is_some_and(|w| w.1) {
+        body["unfurl_links"] = json!(false);
+        body["unfurl_media"] = json!(false);
+    }
     let resp = api.post("chat.postMessage", body).await?;
+    if let Some((urls, false)) = without
+        && let Some(ts) = resp["ts"].as_str()
+    {
+        let (api, channel_id, ts) = (api.clone(), channel_id.clone(), ts.to_string());
+        tokio::spawn(async move { refuse_cards(&api, channel_id, ts, urls).await });
+    }
     let mut message = parse_message(&resp["message"], &channel_id, session)
         .context("no message in response")?;
     // Keep the typed text so the UI can replace its optimistic copy.
