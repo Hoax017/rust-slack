@@ -330,6 +330,14 @@ impl SlackApp {
                 if in_box {
                     this.close_quick_switcher(cx);
                 }
+                // A conversation one is not in opens in the browser.
+                if this.channel(&channel_id).is_none() {
+                    let domain = &this.active_workspace().domain;
+                    let dot = if domain.contains('.') { "" } else { ".slack.com" };
+                    let at = ts.replace('.', "");
+                    cx.open_url(&format!("https://{domain}{dot}/archives/{channel_id}/p{at}"));
+                    return;
+                }
                 this.jump_to(channel_id.clone(), ts.clone(), parent.clone(), cx);
                 if !in_box {
                     this.right_pane = RightPane::Search;

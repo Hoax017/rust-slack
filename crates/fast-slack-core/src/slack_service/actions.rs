@@ -228,8 +228,9 @@ pub(super) async fn run(
                     .map(|c| BackendUpdate::OpenChannel(Box::new(c)))
             }
             Action::RemovePreview { channel_id, message_id, attachment } => {
-                let body = json!({ "channel": channel_id, "ts": message_id, "attachment": attachment });
-                api.post("chat.deleteAttachment", body).await?;
+                // It refuses a JSON body.
+                let fields = [("channel", channel_id), ("ts", message_id), ("attachment", attachment.to_string())];
+                api.post_form("chat.deleteAttachment", &fields).await?;
                 None
             }
             Action::OpenDm { user_id } => {

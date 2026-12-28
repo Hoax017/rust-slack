@@ -4,7 +4,7 @@ use crate::app::SlackApp;
 use crate::components::{mono_icon, paused_badge, user_avatar};
 use crate::markdown::split_custom_emojis;
 use chrono::{DateTime, Datelike, Local};
-use fast_slack_core::{ChannelKind, SlackChannel, UserProfile};
+use fast_slack_core::{BackendCommand, ChannelKind, SlackChannel, UserProfile};
 use gpui::{
     AnyElement, Context, FontWeight, HighlightStyle, KeyDownEvent, SharedString, StyledText, div,
     img, prelude::*, px, rgba,
@@ -108,7 +108,7 @@ pub fn matches(
     };
     let mut people: Vec<(u8, f64, &UserProfile)> = users
         .values()
-        .filter(|u| !u.deactivated && (!u.bot || direct.contains_key(u.id.as_str())))
+        .filter(|u| (!u.deactivated && !u.bot) || direct.contains_key(u.id.as_str()))
         .filter_map(|u| {
             let talked = direct.get(u.id.as_str()).map_or(0.0, |id| time(id));
             Some((rank(u)?, talked, u))
@@ -123,6 +123,15 @@ pub fn matches(
         user_id: u.id.clone(),
         channel_id: direct.get(u.id.as_str()).map(|id| id.to_string()),
     };
+
+    // Conversations with someone Slack no longer lists go by their own name.
+    let unlisted = channels.iter().filter_map(|c| {
+        let peer = c.dm_peer_id(me).filter(|p| direct.get(p) == Some(&c.id.as_str()))?;
+        (!users.contains_key(peer) && fold(&c.name).contains(query)).then(|| Found::Person {
+            user_id: peer.to_string(),
+            channel_id: Some(c.id.clone()),
+        })
+    });
 
     let mut groups: Vec<(usize, &str, Found)> = channels
         .iter()
@@ -150,6 +159,7 @@ pub fn matches(
         .iter()
         .filter(|p| p.0 < 2)
         .map(|p| person(p.2))
+        .chain(unlisted)
         .chain(groups.into_iter().map(|g| g.2))
         .chain(named)
         .chain(people.iter().filter(|p| p.0 == 2).map(|p| person(p.2)))
@@ -205,6 +215,43 @@ impl SlackApp {
         );
         rows.extend(found.into_iter().map(Row::Found));
         rows
+    }
+
+    /// Asks for the faces and presence that the rows on show miss.
+    pub fn ask_switcher_rows(&mut self, typed: &str) {
+        const ON_SHOW: usize = 12;
+        const PER_OPENING: usize = 30;
+        let people: Vec<String> = self
+            .switcher_rows(typed.trim())
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Found(Found::Person { user_id, .. }) => Some(user_id),
+                Row::Found(Found::Group { names, .. }) => {
+                    let first = names.first()?;
+                    self.users.values().find(|u| u.name == *first).map(|u| u.id.clone())
+                }
+                _ => None,
+            })
+            .take(ON_SHOW)
+            .collect();
+        let faces: Vec<String> = people
+            .iter()
+            .filter(|id| fast_slack_core::avatars::photo(id).is_none())
+            .cloned()
+            .collect();
+        if !faces.is_empty() {
+            self.backend.send(BackendCommand::LoadFaces { ids: faces });
+        }
+        let room = PER_OPENING.saturating_sub(self.switcher_asked.len());
+        let ids: Vec<String> = people
+            .into_iter()
+            .filter(|id| !self.switcher_asked.contains(id))
+            .take(room)
+            .collect();
+        if !ids.is_empty() {
+            self.switcher_asked.extend(ids.iter().cloned());
+            self.backend.send(BackendCommand::LoadPresence { ids });
+        }
     }
 
     /// What Enter and a click do on the row at `index`.
@@ -298,9 +345,13 @@ impl SlackApp {
         let line = div().flex().items_center().gap_2p5().min_w_0();
         let soft = |text: String| div().text_size(px(13.0)).text_color(t.text_muted).child(text);
         match found {
-            Found::Person { user_id, .. } => {
+            Found::Person { user_id, channel_id } => {
                 let user = self.users.get(user_id);
-                let mut name = user.map_or_else(|| user_id.clone(), |u| u.name.clone());
+                let conversation = || {
+                    let c = self.channels.iter().find(|c| Some(&c.id) == channel_id.as_ref());
+                    c.map_or_else(|| user_id.clone(), |c| c.name.clone())
+                };
+                let mut name = user.map_or_else(conversation, |u| u.name.clone());
                 if *user_id == self.current_user_id {
                     name.push_str(" (vous)");
                 }

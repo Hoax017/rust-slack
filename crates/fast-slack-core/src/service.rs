@@ -266,6 +266,10 @@ pub enum BackendCommand {
     },
     /// The rows of the direct message list on screen that miss something:
     /// (conversation, time of its last message), and the people across them.
+    /// Ask once who of these people is online.
+    LoadPresence {
+        ids: Vec<String>,
+    },
     DmVisible {
         previews: Vec<(String, f64)>,
         peers: Vec<String>,
@@ -771,6 +775,7 @@ async fn run_backend_loop(
                     | BackendCommand::SearchChannel { .. }
                     | BackendCommand::MarkRead { .. }
                     | BackendCommand::DmVisible { .. }
+                    | BackendCommand::LoadPresence { .. }
                     | BackendCommand::SelectChannelAt { .. } => {}
                     // There is no huddle history to read here.
                     BackendCommand::Action(Action::Calls { .. }) => {

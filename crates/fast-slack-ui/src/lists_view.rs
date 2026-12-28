@@ -231,7 +231,7 @@ impl SlackApp {
         }));
     }
 
-    fn channel(&self, id: &str) -> Option<&SlackChannel> {
+    pub(crate) fn channel(&self, id: &str) -> Option<&SlackChannel> {
         self.channels.iter().find(|c| c.id == id)
     }
 

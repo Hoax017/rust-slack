@@ -19,6 +19,12 @@ fn picture_height(width: u32, height: u32) -> f32 {
     (PICTURE_W * height as f32 / width as f32).min(PICTURE_MAX_H)
 }
 
+/// Wide with a bar or a picture on its side, else the usual width.
+fn card_width(p: &LinkPreview) -> f32 {
+    let aside = !p.video && !p.large && !p.image.is_empty();
+    if aside || (p.bar && !p.video) { WIDE_W } else { CARD_W }
+}
+
 /// A picture filling `frame`, once downloaded; the room is kept meanwhile.
 fn filled(frame: gpui::Div, url: &str) -> gpui::Div {
     frame.when_some(avatars::photo(url), |d, path| {
@@ -71,7 +77,7 @@ impl SlackApp {
                 div()
                     .group(group)
                     .relative()
-                    .w(px(if preview.video || preview.large { CARD_W } else { WIDE_W }))
+                    .w(px(card_width(preview)))
                     .max_w_full()
                     .child(card)
                     .children(close)
@@ -142,7 +148,7 @@ impl SlackApp {
 
     fn link_card(&self, key: &str, p: &LinkPreview, cx: &mut Context<Self>) -> gpui::Div {
         let t = self.theme;
-        if p.bar {
+        if p.bar && !p.video {
             return self.app_card(key, p, cx);
         }
         let link = p.url.clone();
@@ -202,8 +208,10 @@ impl SlackApp {
         // A small picture fills the card's right side, as high as the card.
         if small && picture.is_none() {
             let thumb = avatars::photo(&p.image).map(|path| {
+                // Both sides given: else the picture takes its own shape and spills.
                 img(path)
-                    .size_full()
+                    .w(px(SIDE - 1.0))
+                    .h(px(SIDE - 2.0))
                     .rounded_tr(px(11.0))
                     .rounded_br(px(11.0))
                     .object_fit(ObjectFit::Cover)
@@ -226,8 +234,11 @@ impl SlackApp {
                         .rounded_tr(px(11.0))
                         .rounded_br(px(11.0))
                         .bg(t.surface_hover)
-                        .relative()
-                        .child(div().absolute().inset_0().children(thumb)),
+                        .overflow_hidden()
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .children(thumb),
                 );
         }
         div()
@@ -268,6 +279,9 @@ impl SlackApp {
                         .child(p.title.clone()),
                 )
             })
+            .when(!p.author.is_empty(), |d| {
+                d.child(div().text_size(px(13.0)).text_color(t.text_secondary).child(p.author.clone()))
+            })
             .when(!p.text.is_empty(), |d| {
                 d.child(div().w_full().line_clamp(4).text_color(t.text_primary).child(p.text.clone()))
             })
@@ -285,6 +299,20 @@ impl SlackApp {
                         .child(p.footer.clone()),
                 )
             });
+        let has_image = !p.image.is_empty();
+        let picture = (has_image && p.large)
+            .then(|| div().w(px(PICTURE_W)).child(self.link_picture(key, p, cx)));
+        let thumb = (has_image && !p.large).then(|| {
+            let frame = div()
+                .flex_none()
+                .size(px(72.0))
+                .rounded(px(8.0))
+                .overflow_hidden()
+                .bg(t.surface_hover);
+            frame.when_some(avatars::photo(&p.image), |d, path| {
+                d.child(img(path).w(px(72.0)).h(px(72.0)).object_fit(ObjectFit::Cover))
+            })
+        });
         div()
             .mt_1()
             .w(px(WIDE_W))
@@ -292,7 +320,8 @@ impl SlackApp {
             .flex()
             .gap_3()
             .child(div().flex_none().w(px(4.0)).rounded_full().bg(bar))
-            .child(words)
+            .child(div().flex_1().min_w_0().flex().flex_col().gap_1().child(words).children(picture))
+            .children(thumb)
     }
 
     /// The wide picture; a video's plays in the floating window.

@@ -142,6 +142,8 @@ pub struct SlackApp {
     pub switcher_input: Entity<SlackTextInput>,
     /// Row of the search box that Enter opens.
     pub switcher_selected: usize,
+    /// People whose presence was asked since the box opened.
+    pub switcher_asked: HashSet<String>,
     pub switcher_scroll: gpui::ScrollHandle,
     pub emoji_input: Entity<SlackTextInput>,
     /// The emoji picker: `Some(None)` writes into the message, `Some(Some(id))`
@@ -317,12 +319,14 @@ impl SlackApp {
         })
         .detach();
 
+        switcher_input.update(cx, |input, _| input.submit_empty = true);
         cx.subscribe(&switcher_input, |this: &mut Self, _, ev: &TextInputEvent, cx| {
             match ev {
                 TextInputEvent::Changed(typed) => {
                     this.switcher_selected = 0;
                     this.switcher_scroll.scroll_to_item(0);
                     this.preview_search(typed.clone(), cx);
+                    this.ask_switcher_rows(typed);
                     cx.notify();
                 }
                 TextInputEvent::Escape => this.close_quick_switcher(cx),
@@ -596,6 +600,7 @@ impl SlackApp {
             canvas_input,
             switcher_input,
             switcher_selected: 0,
+            switcher_asked: Default::default(),
             switcher_scroll: Default::default(),
             emoji_input,
             emoji_picker: None,
@@ -1293,6 +1298,8 @@ impl SlackApp {
         self.quick_switcher_open = true;
         self.switcher_selected = 0;
         self.switcher_scroll.scroll_to_item(0);
+        self.switcher_asked.clear();
+        self.ask_switcher_rows("");
         let fh = self.switcher_input.read(cx).focus_handle(cx);
         window.focus(&fh);
         cx.notify();

@@ -1093,6 +1093,14 @@ async fn run(
             BackendCommand::DmVisible { previews, peers } => {
                 dm_rows.send_replace(dms::Visible { previews, peers });
             }
+            BackendCommand::LoadPresence { ids } => {
+                let (api, tx) = (api.clone(), tx.clone());
+                tokio::spawn(async move {
+                    for user_id in ids {
+                        send_presence(&api, user_id, &tx).await;
+                    }
+                });
+            }
             BackendCommand::LoadFaces { ids } => {
                 load_photos(&api, &session, &tx, ids.iter().map(String::as_str));
             }
@@ -1184,22 +1192,31 @@ async fn watch_presence(
 ) {
     while !users.is_empty() && !tx.is_closed() {
         for user_id in &users {
-            match api.get("users.getPresence", &[("user", user_id)]).await {
-                Ok(body) => {
-                    let update = BackendUpdate::PresenceChanged {
-                        user_id: user_id.clone(),
-                        online: body["presence"].as_str() == Some("active")
-                            || keep_active::announced_active().as_ref() == Some(user_id),
-                    };
-                    if tx.send(update).await.is_err() {
-                        return;
-                    }
-                }
-                Err(e) => tracing::debug!(error = %e, "presence unavailable"),
+            if !send_presence(&api, user_id.clone(), &tx).await {
+                return;
             }
             tokio::time::sleep(PRESENCE_EVERY).await;
         }
         tokio::time::sleep(PRESENCE_ROUND_PAUSE).await;
+    }
+}
+
+/// False once nobody listens.
+async fn send_presence(
+    api: &Api,
+    user_id: String,
+    tx: &async_channel::Sender<BackendUpdate>,
+) -> bool {
+    match api.get("users.getPresence", &[("user", &user_id)]).await {
+        Ok(body) => {
+            let online = body["presence"].as_str() == Some("active")
+                || keep_active::announced_active().as_ref() == Some(&user_id);
+            tx.send(BackendUpdate::PresenceChanged { user_id, online }).await.is_ok()
+        }
+        Err(e) => {
+            tracing::debug!(error = %e, "presence unavailable");
+            true
+        }
     }
 }
 
